@@ -1,0 +1,90 @@
+name: Zivanta CRM CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend-tests:
+    name: Backend Unit & Testcontainers Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run Maven Test Suite
+        working-directory: backend
+        run: ./mvnw test -B
+
+  frontend-and-e2e:
+    name: Frontend Lint, Unit Tests, Production Build & Playwright E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.8-alpine
+        env:
+          POSTGRES_DB: zivanta_crm
+          POSTGRES_USER: zivanta_app
+          POSTGRES_PASSWORD: ci_only_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zivanta_app -d zivanta_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend Lint, Vitest & Production Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Start Backend (dev profile with synthetic demo seed)
+        working-directory: backend
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: zivanta_crm
+          POSTGRES_USER: zivanta_app
+          POSTGRES_PASSWORD: ci_only_test_password
+          ZIVANTA_DEMO_ADMIN_EMAIL: admin@zivantacrm.local
+          ZIVANTA_DEMO_ADMIN_PASSWORD: AdminDemo@2026!ChangeMe
+        run: |
+          nohup ./mvnw spring-boot:run -B > ../backend-ci.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/actuator/health | grep -q '"status":"UP"'; then
+              echo "Backend is up"
+              break
+            fi
+            sleep 2
+          done
+      - name: Run Playwright Acceptance & Accessibility Suite
+        working-directory: frontend
+        run: npx playwright test
+      - name: Upload Playwright Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report

@@ -2,9 +2,17 @@ import Dexie, { type Table } from 'dexie';
 import type {
   AuthUser,
   ClientRecord,
+  CompanySettings,
+  CompletionRecord,
   ConflictRecord,
+  InvoiceRecord,
   OutboxOperation,
-  SyncMetaRecord
+  PaymentRecord,
+  QueuedAttachmentRecord,
+  QuotationRecord,
+  ScheduleRecord,
+  SyncMetaRecord,
+  WorkOrderRecord
 } from '../types/models';
 
 export interface OfflineSessionRecord {
@@ -28,9 +36,17 @@ export const metaDb = new MetaDatabase();
 
 export class ZivantaTenantDb extends Dexie {
   clients!: Table<ClientRecord, string>;
+  quotations!: Table<QuotationRecord, string>;
+  workOrders!: Table<WorkOrderRecord, string>;
+  schedules!: Table<ScheduleRecord, string>;
+  completions!: Table<CompletionRecord, string>;
+  invoices!: Table<InvoiceRecord, string>;
+  payments!: Table<PaymentRecord, string>;
+  attachmentsQueue!: Table<QueuedAttachmentRecord, string>;
   outbox!: Table<OutboxOperation, string>;
   conflicts!: Table<ConflictRecord, string>;
   syncMeta!: Table<SyncMetaRecord, string>;
+  companySettings!: Table<CompanySettings, string>;
 
   constructor(companyId: string, userId: string) {
     super(`zivanta_crm_${companyId}_${userId}`);
@@ -39,6 +55,35 @@ export class ZivantaTenantDb extends Dexie {
       outbox: 'operationId, entityType, entityId, state, createdAt',
       conflicts: 'id, operationId, entityId',
       syncMeta: 'key'
+    });
+    this.version(2).stores({
+      clients: 'id, status, name, syncState, updatedAt',
+      outbox: 'operationId, entityType, entityId, state, createdAt',
+      conflicts: 'id, operationId, entityId',
+      syncMeta: 'key',
+      companySettings: 'companyId'
+    });
+    this.version(3).stores({
+      clients: 'id, status, name, syncState, updatedAt',
+      quotations: 'id, clientId, status, quoteDate, quoteNumber, syncState, updatedAt',
+      outbox: 'operationId, entityType, entityId, state, createdAt',
+      conflicts: 'id, operationId, entityId',
+      syncMeta: 'key',
+      companySettings: 'companyId'
+    });
+    this.version(4).stores({
+      clients: 'id, status, name, syncState, updatedAt',
+      quotations: 'id, clientId, status, quoteDate, quoteNumber, syncState, updatedAt',
+      workOrders: 'id, clientId, quotationId, status, orderNumber, syncState, updatedAt',
+      schedules: 'id, workOrderId, status, plannedStart, syncState, updatedAt',
+      completions: 'id, workOrderId, completionDate, syncState, createdAt',
+      invoices: 'id, workOrderId, clientId, status, invoiceNumber, dueDate, syncState, updatedAt',
+      payments: 'id, clientId, workOrderId, status, paymentDate, syncState, updatedAt',
+      attachmentsQueue: 'id, entityType, entityId, state, createdAt',
+      outbox: 'operationId, entityType, entityId, state, createdAt',
+      conflicts: 'id, operationId, entityId',
+      syncMeta: 'key',
+      companySettings: 'companyId'
     });
   }
 }

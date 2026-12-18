@@ -3,6 +3,7 @@ package com.zivanta.crm.client;
 import com.zivanta.crm.client.ClientDtos.ClientArchiveRequest;
 import com.zivanta.crm.client.ClientDtos.ClientCreateRequest;
 import com.zivanta.crm.client.ClientDtos.ClientDto;
+import com.zivanta.crm.client.ClientDtos.ClientTimelineEventDto;
 import com.zivanta.crm.client.ClientDtos.ClientUpdateRequest;
 import com.zivanta.crm.common.PageResponse;
 import com.zivanta.crm.security.UserPrincipal;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -51,6 +53,15 @@ public class ClientController {
             @PathVariable UUID id
     ) {
         return clientService.get(principal.getCompanyId(), id);
+    }
+
+    @GetMapping("/{id}/timeline")
+    @PreAuthorize("hasAnyRole('ADMIN','SALES','OPERATIONS','ACCOUNTS')")
+    public List<ClientTimelineEventDto> timeline(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID id
+    ) {
+        return clientService.timeline(principal.getCompanyId(), id);
     }
 
     @PostMapping

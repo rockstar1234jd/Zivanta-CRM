@@ -22,6 +22,8 @@ export function SyncCentrePage() {
   }, [coordinator]);
 
   const outbox = useLiveQuery(async () => (db ? db.outbox.orderBy('createdAt').toArray() : []), [db]) ?? [];
+  const queuedAttachments =
+    useLiveQuery(async () => (db ? db.attachmentsQueue.orderBy('createdAt').toArray() : []), [db]) ?? [];
   const conflicts = useLiveQuery(async () => (db ? db.conflicts.toArray() : []), [db]) ?? [];
   const cursorMeta = useLiveQuery(async () => (db ? db.syncMeta.get('cursor') : undefined), [db]);
 
@@ -70,6 +72,21 @@ export function SyncCentrePage() {
         </div>
       </section>
 
+      {/* Queued Attachments */}
+      {queuedAttachments.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+          <h3 className="text-sm font-semibold text-amber-900">
+            Pending Offline Attachments ({queuedAttachments.length})
+          </h3>
+          {queuedAttachments.map((att) => (
+            <div key={att.id} className="flex items-center justify-between rounded bg-white px-3 py-2 text-xs">
+              <span>{att.fileName} ({(att.sizeBytes / 1024).toFixed(1)} KB)</span>
+              <span className="font-semibold text-amber-800">{att.state}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Conflicts */}
       {conflicts.length > 0 && (
         <section className="rounded-xl border border-red-300 bg-red-50 p-4 space-y-3">
@@ -83,7 +100,14 @@ export function SyncCentrePage() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-white p-3"
             >
               <div className="text-xs">
-                <div className="font-semibold text-brand-navy">{conflict.localEntity.name}</div>
+                <div className="font-semibold text-brand-navy">
+                  {(() => {
+                    const e = conflict.localEntity as unknown as Record<string, unknown>;
+                    return String(
+                      e.name ?? e.serviceTitle ?? e.title ?? e.invoiceNumber ?? conflict.entityType
+                    );
+                  })()}
+                </div>
                 <div className="text-slate-600">
                   Local based on v{conflict.localVersion ?? 0} vs. Server v{conflict.serverVersion}
                 </div>

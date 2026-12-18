@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, X } from 'lucide-react';
 import { resolveConflictKeepLocal, resolveConflictUseServer } from '../offline/clientRepo';
 import type { ZivantaTenantDb } from '../offline/db';
-import type { ConflictRecord } from '../types/models';
+import type { ClientRecord, ConflictRecord } from '../types/models';
 
 interface ConflictModalProps {
   db: ZivantaTenantDb;
@@ -12,10 +12,12 @@ interface ConflictModalProps {
 }
 
 export function ConflictModal({ db, conflict, onResolved, onClose }: ConflictModalProps) {
-  const [name, setName] = useState(conflict.localEntity.name);
-  const [gstin, setGstin] = useState(conflict.localEntity.gstin ?? '');
-  const [stateCode, setStateCode] = useState(conflict.localEntity.stateCode ?? '');
-  const [notes, setNotes] = useState(conflict.localEntity.notes ?? '');
+  const localClient = conflict.localEntity as ClientRecord;
+  const serverClient = conflict.serverEntity as ClientRecord;
+  const [name, setName] = useState(localClient.name ?? '');
+  const [gstin, setGstin] = useState(localClient.gstin ?? '');
+  const [stateCode, setStateCode] = useState(localClient.stateCode ?? '');
+  const [notes, setNotes] = useState(localClient.notes ?? '');
   const [saving, setSaving] = useState(false);
 
   const handleUseServer = async () => {
@@ -37,8 +39,8 @@ export function ConflictModal({ db, conflict, onResolved, onClose }: ConflictMod
         gstin,
         stateCode,
         notes,
-        contacts: conflict.localEntity.contacts,
-        addresses: conflict.localEntity.addresses
+        contacts: localClient.contacts ?? [],
+        addresses: localClient.addresses ?? []
       });
       onResolved();
     } finally {
@@ -85,19 +87,19 @@ export function ConflictModal({ db, conflict, onResolved, onClose }: ConflictMod
             <dl className="mt-2 space-y-1 text-xs text-slate-700">
               <div>
                 <dt className="font-medium text-slate-500">Name</dt>
-                <dd>{conflict.serverEntity.name}</dd>
+                <dd>{serverClient.name}</dd>
               </div>
               <div>
                 <dt className="font-medium text-slate-500">GSTIN</dt>
-                <dd>{conflict.serverEntity.gstin || '—'}</dd>
+                <dd>{serverClient.gstin || '—'}</dd>
               </div>
               <div>
                 <dt className="font-medium text-slate-500">State Code</dt>
-                <dd>{conflict.serverEntity.stateCode || '—'}</dd>
+                <dd>{serverClient.stateCode || '—'}</dd>
               </div>
               <div>
                 <dt className="font-medium text-slate-500">Notes</dt>
-                <dd>{conflict.serverEntity.notes || '—'}</dd>
+                <dd>{serverClient.notes || '—'}</dd>
               </div>
             </dl>
           </div>

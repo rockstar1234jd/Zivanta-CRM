@@ -102,6 +102,10 @@ public class DevDataSeeder implements CommandLineRunner {
             log.info("Seeded dev demo admin user: {}", adminEmail);
         }
 
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000011", "sales@zivanta-demo.local", "Demo Sales Executive", "SALES");
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000012", "ops@zivanta-demo.local", "Demo Operations Engineer", "OPERATIONS");
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000013", "accounts@zivanta-demo.local", "Demo Accounts Officer", "ACCOUNTS");
+
         if (clientRepository.count() == 0) {
             seedClient("Apex Precision Engineering Pvt. Ltd.", "07", "29ABCDE1234F1Z5",
                     "Raghav Mehta", "raghav@apex-demo.local", "+91 9000000101",
@@ -112,6 +116,21 @@ public class DevDataSeeder implements CommandLineRunner {
             seedClient("Metro Thermo Controls India", "27", "27AABCM9999K1Z2",
                     "Suresh Kulkarni", "suresh@metrothermo-demo.local", "+91 9000000103",
                     "MIDC Bhosari Plot 78", "Pune", "Maharashtra", "411026");
+        }
+    }
+
+    private void seedRoleUserIfAbsent(String uuidStr, String email, String fullName, String roleCode) {
+        if (userRepository.findByEmailIgnoreCase(email).isEmpty()) {
+            RoleEntity role = roleRepository.findByCode(roleCode).orElseThrow();
+            UserEntity u = new UserEntity();
+            u.setId(UUID.fromString(uuidStr));
+            u.setCompanyId(DEMO_COMPANY_ID);
+            u.setEmail(email);
+            u.setFullName(fullName);
+            u.setPasswordHash(passwordEncoder.encode(adminPassword));
+            u.setActive(true);
+            u.setRoles(Set.of(role));
+            userRepository.save(u);
         }
     }
 

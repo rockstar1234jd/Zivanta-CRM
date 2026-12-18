@@ -10,7 +10,7 @@ export default {
           goldDark: '#8A6520',
           ivory: '#F8F7F4',
           ink: '#172333',
-          muted: '#64748B'
+          muted: '#475569'
         }
       }
     }

@@ -1,24 +1,29 @@
 # ZIVANTA CRM — Sprint Progress Log
 
-## Current Status: Sprint 1 Complete — Ready for Sprint 2 Approval
+## Current Status: Sprints 0–9 Complete (All Tests & Drills Verified)
 
 | Sprint | Status | Summary |
 |---|---|---|
-| **Sprint 0** | **Done** | Workspace, toolchain, and source PDFs audited; implementation plan, ERD, ADRs, open business decisions, RTM, and test plan created. Approved by developer. |
-| **Sprint 1** | **Done (All Tests Passing)** | Git initialized (`.gitignore` excludes `reference/`); `compose.yml` PostgreSQL 16.8; Flyway V1; Spring Security cookie+CSRF auth; `Client` + `Sync` (`push`/`pull`/`status`) + `Audit` modules; React/TS/Tailwind PWA + Dexie outbox + SyncCoordinator; Testcontainers integration suite (3/3), Vitest (1/1), Vite PWA build, and 2-context Playwright E2E sync spike (1/1) passed. |
-| **Sprint 2** | **Next (Pending Approval)** | Design system polish, full responsive navigation shell, multi-role RBAC (`ADMIN`, `SALES`, `OPERATIONS`, `ACCOUNTS`) user flows, complete Client CRUD + contacts/addresses UI + Client 360 timeline, and offline/role acceptance tests. |
-| Sprints 3–9 | Planned | Sequential vertical slices per `docs/IMPLEMENTATION_PLAN.md`. |
+| **Sprint 0** | **Done** | Workspace, toolchain, and source PDFs audited; implementation plan, ERD, ADRs, open business decisions, RTM, and test plan created. |
+| **Sprint 1** | **Done** | Git initialized; PostgreSQL 16.8 `compose.yml`; Flyway V1; Spring Security cookie+CSRF auth; `Client` + `Sync` + `Audit` modules; React PWA + Dexie + SyncCoordinator. |
+| **Sprint 2** | **Done** | Responsive collapsible desktop + mobile bottom-nav shell, brand tokens, `DashboardPage`, multi-contact/address `ClientsPage` + Zod validation + Client 360 Timeline, `SettingsPage` (company settings + `ADMIN` user/role management + change password). |
+| **Sprint 3** | **Done** | Flyway `V2`; `MonetaryCalculator` (`BigDecimal`) + `decimal.js` parity; `DocumentSequenceService` (`SELECT ... FOR UPDATE`, Indian FY); `QuotationService` (drafts, revisions, immutable snapshots, online-only issue/accept/reject); OpenPDF & offline `jsPDF` with `NotoSans` (`₹` glyph) & `DRAFT` watermark. |
+| **Sprint 4** | **Done** | Flyway `V3`; idempotent 1:1 `Quotation -> WorkOrder` (`ZTSS/WO/{FY}/{seq}`), incoming Customer POs, `AttachmentService` private disk storage (`SHA-256`, 15 MB limit, cross-company `404`), and unified 6-stage `PipelineService` / `PipelinePage`. |
+| **Sprint 5** | **Done** | `ScheduleService` & `SchedulePage` (reschedule reason enforcement & count tracking), `CompletionService` & `WorkOrdersPage` (partial quantity updates, verified checklist completion gate, offline attachment queue). |
+| **Sprint 6** | **Done** | Flyway `V4`; `BillingService` & `InvoicePdfService` (one active invoice per WO, concurrent online-only `finalize` lock assigning `ZTSS/INV/{FY}/{seq}` + immutable `issuedSnapshotJson`, `DRAFT` Proposed Tax Invoice watermark, `voidInvoice`), `PaymentService` (advance/direct INR payments, dual pessimistic locks preventing over-allocation, `UNPAID`/`PARTIAL`/`PAID`/`OVERDUE`/`VOID`), and live `DashboardService` date filtering. |
+| **Sprint 7** | **Done** | Dexie v4 (`workOrders`, `schedules`, `completions`, `invoices`, `payments`, `attachmentsQueue`), `SyncService` + `SyncCoordinator` covering all 7 entity types plus queued attachments and explicit `SyncCoordinator.syncNow()` in-flight await serialization. |
+| **Sprint 8** | **Done** | Full 9-tab responsive UI, WCAG 2.2 AA contrast verified via `@axe-core/playwright` (`#475569` muted token on ivory/white), smart payment form defaults, full 6-stage Playwright + Vitest suite. |
+| **Sprint 9** | **Done** | Multi-stage `backend/Dockerfile`, `infrastructure/nginx/nginx.conf`, `.github/workflows/ci.yml`, `scripts/backup.{ps1,sh}` & `scripts/restore.{ps1,sh}` verified via isolated Postgres 16.8 drill, plus `API.md`, `USER_MANUAL.md`, `DEPLOYMENT.md`, and `CHANGELOG.md`. |
 
 ---
 
-## Sprint 1 Verification Results
-- **Backend PostgreSQL Integration Tests (`SyncSpikeIntegrationTest`):** 3/3 passed (`postgres:16.8-alpine` via Testcontainers). Verified `401` unauthenticated guard, `OPERATIONS` write denial, `push` idempotency replay & key-reuse rejection, cross-company isolation, optimistic lock `CONFLICT` + `RESOLVE_CONFLICT` audit, and concurrent gap-free `company_change_seq` pagination.
-- **Frontend Checks:** `tsc --noEmit` passed, `vitest run` passed (1/1), `vite build` generated production PWA (`dist/sw.js`).
-- **Playwright Two-Context Offline Sync Spike (`syncSpike.spec.ts`):** 1/1 passed against live Spring Boot + PostgreSQL + Vite PWA preview (`390x844` phone & `1280x800` laptop): offline client creation, offline reload via Service Worker, simulated lost-response idempotent retry, laptop pull without duplicates, conflict detection, and merged resolution.
-
----
-
-## Environment Fixes Applied for Local Windows Dev
-1. **Java 17 vs. Java 21+ Runtime:** System `JAVA_HOME` pointed to `jdk-17`, causing `UnsupportedClassVersionError` (class file 65.0 vs. 61.0) on `spring-boot:run`. Added `scripts/dev-backend.ps1` (auto-selects JDK 21/25 and prepends `JAVA_HOME\bin` to `PATH`, activates `dev` profile, and ensures `postgres` container is running).
-2. **Docker Engine 29 / Testcontainers:** Added `backend/src/test/resources/docker-java.properties` (`api.version=1.44`) for Docker Engine 29 compatibility.
-3. **Hibernate Schema Validation:** Annotated `SyncOperationEntity.payloadSha256` with `@JdbcTypeCode(SqlTypes.CHAR)` and `CompanySettingsEntity.addressLine` with `columnDefinition = "TEXT"` to match Flyway V1 types.
+## Final Verified Test & Drill Results (After Final Code Edits)
+- **Backend Unit & Testcontainers PostgreSQL (`.\mvnw.cmd test`):** `10 passed, 0 failed, 0 skipped` (`MonetaryCalculatorTest` 2, `QuotationIntegrationTest` 2, `ClientAndRbacIntegrationTest` 1, `SyncSpikeIntegrationTest` 3, `WorkOrderScheduleCompletionIntegrationTest` 1, `BillingAndPaymentIntegrationTest` 1).
+- **Frontend Checks (`npm run lint && npm test && npm run build`):**
+  - `tsc --noEmit` passed (`0` errors).
+  - `vitest run`: `4 test files passed, 7 passed, 0 failed` (`validation.test.ts` 2, `clientRepo.test.ts` 1, `operationsRepo.test.ts` 2, `quotationCalc.test.ts` 2).
+  - `vite build`: succeeded, Workbox `generateSW` precached `14` entries (`dist/sw.js`).
+- **Playwright E2E, Responsive & Accessibility (`npx playwright test`):** `5 passed, 0 failed, 0 skipped` against live Spring Boot (`:8080`) + Vite PWA preview (`:5173`):
+  - `fullWorkflowAndOffline.spec.ts` (full 6-stage `A01`/`A02` lifecycle, `@axe-core/playwright` zero serious/critical violations on Dashboard, offline attachment queue + reconnect upload `A12`, offline Finalize guard `A11`, payment auto-allocation to `PAID`, Stage 6 `Settled` Pipeline card, and `360/390/768/1024/1440` zero horizontal overflow).
+  - `sprint2.spec.ts` (2 tests), `sprint3.spec.ts` (1 test), `syncSpike.spec.ts` (1 test).
+- **Backup & Restore Drill (`scripts/backup.ps1` + `scripts/restore.ps1` into `postgres:16.8-alpine`):** Verified `database.dump` SHA-256 checksum, restored schema/data with matching row counts (`35|19|4|4|2` across `clients|quotations|work_orders|invoices|payments`) and `8` private attachment files (`BACKUP_RESTORE_DRILL_PASSED`).

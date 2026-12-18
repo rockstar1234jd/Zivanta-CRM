@@ -8,6 +8,8 @@ async function loginOnline(page: Page) {
   await page.fill('#login-email', DEMO_EMAIL);
   await page.fill('#login-password', DEMO_PASSWORD);
   await page.click('button[type="submit"]');
+  await expect(page.getByRole('button', { name: 'Clients' }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Clients' }).first().click();
   await expect(page.getByTestId('new-client-btn')).toBeVisible({ timeout: 15_000 });
 }
 
@@ -47,8 +49,9 @@ test('Sprint 1 Offline Sync Spike: offline create, reload, retry idempotency, tw
 
   // Reload while offline -> SW serves app shell and IndexedDB preserves client + outbox
   await phone.reload();
+  await phone.getByTestId('mobile-nav-clients').click();
   await expect(phone.getByTestId(`client-card-${uniqueName}`)).toBeVisible({ timeout: 15_000 });
-  await phone.getByRole('button', { name: 'Sync Centre' }).first().click();
+  await phone.getByTestId('mobile-nav-sync').click();
   await expect(phone.getByTestId('outbox-op-CREATE')).toBeVisible();
 
   // 3. Simulate lost push response on first reconnect attempt -> retry must be idempotent
@@ -89,7 +92,7 @@ test('Sprint 1 Offline Sync Spike: offline create, reload, retry idempotency, tw
 
   // Phone has not pulled v1 yet -> goes offline and edits its stale v0 copy
   await phoneCtx.setOffline(true);
-  await phone.getByRole('button', { name: 'Clients' }).first().click();
+  await phone.getByTestId('mobile-nav-clients').click();
   await phone.getByTestId(`edit-client-${uniqueName}`).click();
   await phone.getByTestId('client-name-input').fill(`${uniqueName} (Phone Stale)`);
   await phone.getByTestId('save-client-btn').click();
@@ -97,7 +100,7 @@ test('Sprint 1 Offline Sync Spike: offline create, reload, retry idempotency, tw
   // Phone reconnects -> conflict surfaced visibly in Sync Centre
   await phoneCtx.setOffline(false);
   await phone.getByTestId('sync-status-pill').click();
-  await phone.getByRole('button', { name: 'Sync Centre' }).first().click();
+  await phone.getByTestId('mobile-nav-sync').click();
   await expect(phone.getByText(/Conflicts Requiring Review/i)).toBeVisible({ timeout: 15_000 });
 
   // Resolve conflict by keeping merged name -> syncs cleanly

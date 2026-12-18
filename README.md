@@ -3,13 +3,21 @@
 Offline-first modular monolith for precision instrument calibration and supply operations (*Accuracy Builds Trust*).
 
 ## Architecture
-- **Backend (`backend/`):** Java 21 LTS, Spring Boot, Spring Web MVC, Spring Security (cookie sessions + CSRF), Spring Data JPA, Flyway, PostgreSQL 16.
-- **Frontend (`frontend/`):** React, TypeScript (strict), Vite, Tailwind CSS, Dexie.js (IndexedDB), Workbox PWA (`vite-plugin-pwa`).
-- **Documentation (`docs/`):** Implementation plan, ERD, ADRs, requirements traceability, test plan, and sprint progress.
+- **Backend (`backend/`):** Java 21 LTS (`--release 21`), Spring Boot 3.5.6, Spring Web MVC, Spring Security (cookie sessions + CSRF), Spring Data JPA, Flyway (`V1`–`V4`), PostgreSQL 16.8, OpenPDF 2.0.3 (`NotoSans` `₹` glyph).
+- **Frontend (`frontend/`):** React 18, TypeScript (strict), Vite 6, Tailwind CSS, `decimal.js`, `jsPDF`, Dexie.js (IndexedDB v4), Workbox PWA (`vite-plugin-pwa`).
+- **Operations & CI (`infrastructure/`, `scripts/`, `.github/`):** Multi-stage backend `Dockerfile`, Nginx reverse proxy with CSP & SW cache headers, GitHub Actions CI, and SHA-256 verified PostgreSQL + attachments backup/restore scripts.
+- **Documentation (`docs/`):**
+  - [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
+  - [Database ERD](docs/ERD.md)
+  - [API Reference](docs/API.md)
+  - [User Manual](docs/USER_MANUAL.md)
+  - [Deployment & Backup Runbook](docs/DEPLOYMENT.md)
+  - [Requirements Traceability](docs/TRACEABILITY.md)
+  - [Test Plan](docs/TEST_PLAN.md) & [Sprint Progress](docs/PROGRESS.md)
 
 ## Quick Start (Local Development)
 
-1. **Prerequisites:** Java 21+ (if `JAVA_HOME` points to JDK 17, use JDK 21 or JDK 25), Node.js 22+, Docker Desktop.
+1. **Prerequisites:** Java 21+ (JDK 21 or JDK 25), Node.js 22+, Docker Desktop.
 2. **Environment (optional override):**
    ```bash
    cp .env.example .env
@@ -22,13 +30,6 @@ Offline-first modular monolith for precision instrument calibration and supply o
    ```powershell
    .\scripts\dev-backend.ps1
    ```
-   Or manually (ensuring `JAVA_HOME` is JDK 21+ and `dev` profile is active):
-   ```powershell
-   $env:JAVA_HOME = "C:\Program Files\Java\jdk-25.0.2"
-   $env:SPRING_PROFILES_ACTIVE = "dev"
-   cd backend
-   .\mvnw.cmd spring-boot:run
-   ```
    *(Linux/macOS: `./scripts/dev-backend.sh`)*
 5. **Run Frontend:**
    ```bash
@@ -38,6 +39,11 @@ Offline-first modular monolith for precision instrument calibration and supply o
    ```
 6. **Open:** `http://localhost:5173` (API proxied to `http://localhost:8080/api/v1`).
    - Dev demo credentials (seeded only under `dev` profile): `admin@zivanta-demo.local` / `ChangeMe@Local123!`
+
+## Testing & Verification
+- **Backend:** `.\mvnw.cmd test` (inside `backend/` with Docker Desktop running for Testcontainers PostgreSQL 16.8).
+- **Frontend Unit & Build:** `npm run lint && npm test && npm run build` (inside `frontend/`).
+- **Browser E2E & Accessibility:** `npx playwright test` (inside `frontend/` with backend running on `8080` and `vite preview --port 5173`).
 
 ## Source PDFs
 Place local reference PDFs inside `reference/`. This folder is gitignored and must never be committed.

@@ -4,11 +4,29 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.zivanta.crm.audit.AuditService;
+import com.zivanta.crm.billing.BillingDtos.CreateInvoiceDraftRequest;
+import com.zivanta.crm.billing.BillingDtos.InvoiceDto;
+import com.zivanta.crm.billing.BillingDtos.UpdateInvoiceDraftRequest;
+import com.zivanta.crm.billing.BillingService;
 import com.zivanta.crm.client.ClientDtos.ClientCreateRequest;
 import com.zivanta.crm.client.ClientDtos.ClientDto;
 import com.zivanta.crm.client.ClientDtos.ClientUpdateRequest;
 import com.zivanta.crm.client.ClientService;
 import com.zivanta.crm.common.ApiProblemException;
+import com.zivanta.crm.completion.CompletionDtos.CompletionDto;
+import com.zivanta.crm.completion.CompletionDtos.CreateCompletionRequest;
+import com.zivanta.crm.completion.CompletionService;
+import com.zivanta.crm.payment.PaymentDtos.PaymentDto;
+import com.zivanta.crm.payment.PaymentDtos.RecordPaymentRequest;
+import com.zivanta.crm.payment.PaymentService;
+import com.zivanta.crm.quotation.QuotationDtos.QuotationDraftRequest;
+import com.zivanta.crm.quotation.QuotationDtos.QuotationDto;
+import com.zivanta.crm.quotation.QuotationDtos.QuotationUpdateRequest;
+import com.zivanta.crm.quotation.QuotationService;
+import com.zivanta.crm.scheduling.ScheduleDtos.ScheduleCreateRequest;
+import com.zivanta.crm.scheduling.ScheduleDtos.ScheduleDto;
+import com.zivanta.crm.scheduling.ScheduleDtos.ScheduleUpdateRequest;
+import com.zivanta.crm.scheduling.ScheduleService;
 import com.zivanta.crm.sync.SyncDtos.ChangeFeedItemDto;
 import com.zivanta.crm.sync.SyncDtos.SyncOperationRequest;
 import com.zivanta.crm.sync.SyncDtos.SyncOperationResult;
@@ -16,6 +34,9 @@ import com.zivanta.crm.sync.SyncDtos.SyncPullResponse;
 import com.zivanta.crm.sync.SyncDtos.SyncPushRequest;
 import com.zivanta.crm.sync.SyncDtos.SyncPushResponse;
 import com.zivanta.crm.sync.SyncDtos.SyncStatusResponse;
+import com.zivanta.crm.workorder.WorkOrderDtos.UpdateWorkOrderRequest;
+import com.zivanta.crm.workorder.WorkOrderDtos.WorkOrderDto;
+import com.zivanta.crm.workorder.WorkOrderService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +66,12 @@ public class SyncService {
     private final SyncOperationRepository syncOperationRepository;
     private final ChangeFeedRepository changeFeedRepository;
     private final ClientService clientService;
+    private final QuotationService quotationService;
+    private final WorkOrderService workOrderService;
+    private final ScheduleService scheduleService;
+    private final CompletionService completionService;
+    private final BillingService billingService;
+    private final PaymentService paymentService;
     private final AuditService auditService;
     private final Validator validator;
     private final ObjectMapper canonicalMapper;
@@ -54,6 +81,12 @@ public class SyncService {
             SyncOperationRepository syncOperationRepository,
             ChangeFeedRepository changeFeedRepository,
             ClientService clientService,
+            QuotationService quotationService,
+            WorkOrderService workOrderService,
+            ScheduleService scheduleService,
+            CompletionService completionService,
+            BillingService billingService,
+            PaymentService paymentService,
             AuditService auditService,
             Validator validator,
             ObjectMapper objectMapper,
@@ -62,6 +95,12 @@ public class SyncService {
         this.syncOperationRepository = syncOperationRepository;
         this.changeFeedRepository = changeFeedRepository;
         this.clientService = clientService;
+        this.quotationService = quotationService;
+        this.workOrderService = workOrderService;
+        this.scheduleService = scheduleService;
+        this.completionService = completionService;
+        this.billingService = billingService;
+        this.paymentService = paymentService;
         this.auditService = auditService;
         this.validator = validator;
         this.canonicalMapper = objectMapper.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -171,7 +210,9 @@ public class SyncService {
             );
         }
 
-        if (!"CLIENT".equalsIgnoreCase(op.entityType())) {
+        String entityType = op.entityType().toUpperCase();
+        String action = op.action().toUpperCase();
+        if (!Set.of("CLIENT", "QUOTATION", "WORK_ORDER", "SCHEDULE", "COMPLETION", "INVOICE", "PAYMENT").contains(entityType)) {
             return new SyncOperationResult(
                     op.operationId(), op.entityType(), op.entityId(),
                     "REJECTED", false, null, null,
@@ -179,32 +220,113 @@ public class SyncService {
             );
         }
 
-        if (!roleCodes.contains("ADMIN") && !roleCodes.contains("SALES")) {
+        if (!hasRolePermission(roleCodes, entityType, action)) {
             return new SyncOperationResult(
                     op.operationId(), op.entityType(), op.entityId(),
                     "FORBIDDEN", false, null, null,
-                    "FORBIDDEN", "User role does not have permission to mutate clients"
+                    "FORBIDDEN", "User role does not have permission to mutate " + entityType
             );
         }
 
         try {
-            ClientDto applied = executeClientAction(companyId, userId, op);
-            SyncOperationResult result = new SyncOperationResult(
-                    op.operationId(), "CLIENT", applied.id(),
-                    "APPLIED", false, applied.version(), applied, null, null
-            );
+            SyncOperationResult result = switch (entityType) {
+                case "CLIENT" -> {
+                    ClientDto applied = executeClientAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "CLIENT", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "QUOTATION" -> {
+                    QuotationDto applied = executeQuotationAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "QUOTATION", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "WORK_ORDER" -> {
+                    WorkOrderDto applied = executeWorkOrderAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "WORK_ORDER", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "SCHEDULE" -> {
+                    ScheduleDto applied = executeScheduleAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "SCHEDULE", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "COMPLETION" -> {
+                    CompletionDto applied = executeCompletionAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "COMPLETION", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "INVOICE" -> {
+                    InvoiceDto applied = executeInvoiceAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "INVOICE", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                case "PAYMENT" -> {
+                    PaymentDto applied = executePaymentAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "PAYMENT", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
+                default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "UNSUPPORTED_ENTITY", "Entity type is not supported: " + op.entityType());
+            };
             persistIdempotencyRecord(companyId, userId, deviceId, op, payloadSha, result);
             return result;
         } catch (ApiProblemException ex) {
             txStatus.setRollbackOnly();
-            if ("VERSION_CONFLICT".equals(ex.getCode()) || "CLIENT_ALREADY_EXISTS".equals(ex.getCode())) {
+            if ("VERSION_CONFLICT".equals(ex.getCode())
+                    || "CLIENT_ALREADY_EXISTS".equals(ex.getCode())
+                    || "QUOTATION_ALREADY_EXISTS".equals(ex.getCode())
+                    || "QUOTATION_NOT_EDITABLE".equals(ex.getCode())
+                    || "SCHEDULE_ALREADY_EXISTS".equals(ex.getCode())
+                    || "COMPLETION_ALREADY_EXISTS".equals(ex.getCode())
+                    || "INVOICE_ALREADY_EXISTS".equals(ex.getCode())
+                    || "ACTIVE_INVOICE_EXISTS".equals(ex.getCode())
+                    || "INVOICE_NOT_EDITABLE".equals(ex.getCode())
+                    || "PAYMENT_ALREADY_EXISTS".equals(ex.getCode())
+                    || "INVALID_TRANSITION".equals(ex.getCode())) {
                 Object serverEntity = ex.getProperties().get("serverEntity");
                 Long serverVersion = ex.getProperties().get("serverVersion") instanceof Number n ? n.longValue() : null;
                 if (serverEntity == null) {
                     try {
-                        ClientDto current = clientService.get(companyId, op.entityId());
-                        serverEntity = current;
-                        serverVersion = current.version();
+                        switch (entityType) {
+                            case "CLIENT" -> {
+                                ClientDto current = clientService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            case "QUOTATION" -> {
+                                QuotationDto current = quotationService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            case "WORK_ORDER" -> {
+                                WorkOrderDto current = workOrderService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            case "SCHEDULE" -> {
+                                ScheduleDto current = scheduleService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            case "INVOICE" -> {
+                                InvoiceDto current = billingService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            case "PAYMENT" -> {
+                                PaymentDto current = paymentService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
+                            default -> {}
+                        }
                     } catch (Exception ignored) {}
                 }
                 return new SyncOperationResult(
@@ -251,6 +373,167 @@ public class SyncService {
             default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "UNSUPPORTED_ACTION", "Unsupported sync action: " + op.action());
         };
+    }
+
+    private QuotationDto executeQuotationAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        return switch (action) {
+            case "CREATE" -> {
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("id", op.entityId());
+                QuotationDraftRequest req = canonicalMapper.convertValue(raw, QuotationDraftRequest.class);
+                validateBean(req);
+                yield quotationService.createDraft(companyId, userId, req);
+            }
+            case "UPDATE", "RESOLVE_CONFLICT" -> {
+                if (op.baseVersion() == null) {
+                    throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "MISSING_BASE_VERSION", "baseVersion is required for update operations");
+                }
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("version", op.baseVersion());
+                QuotationUpdateRequest req = canonicalMapper.convertValue(raw, QuotationUpdateRequest.class);
+                validateBean(req);
+                QuotationDto dto = quotationService.updateDraft(companyId, userId, op.entityId(), req);
+                if ("RESOLVE_CONFLICT".equals(action)) {
+                    auditService.record(companyId, userId, "SYNC_CONFLICT_RESOLVED", "QUOTATION", op.entityId(),
+                            Map.of("operationId", op.operationId().toString(), "resolvedVersion", dto.version()));
+                }
+                yield dto;
+            }
+            default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Only DRAFT quotation sync is permitted offline; issue/accept require online connection.");
+        };
+    }
+
+    private boolean hasRolePermission(Set<String> roleCodes, String entityType, String action) {
+        if (roleCodes.contains("ADMIN")) return true;
+        return switch (entityType) {
+            case "CLIENT", "QUOTATION" -> roleCodes.contains("SALES");
+            case "WORK_ORDER", "SCHEDULE", "COMPLETION" -> roleCodes.contains("SALES") || roleCodes.contains("OPERATIONS");
+            case "INVOICE" -> "CREATE".equals(action)
+                    ? (roleCodes.contains("ACCOUNTS") || roleCodes.contains("SALES"))
+                    : roleCodes.contains("ACCOUNTS");
+            case "PAYMENT" -> roleCodes.contains("ACCOUNTS") || roleCodes.contains("SALES");
+            default -> false;
+        };
+    }
+
+    private WorkOrderDto executeWorkOrderAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        if (!"UPDATE".equals(action) && !"RESOLVE_CONFLICT".equals(action)) {
+            throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Work orders can only be created via online quotation conversion; sync supports UPDATE.");
+        }
+        if (op.baseVersion() == null) {
+            throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "MISSING_BASE_VERSION", "baseVersion is required for update operations");
+        }
+        Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+        raw.put("version", op.baseVersion());
+        UpdateWorkOrderRequest req = canonicalMapper.convertValue(raw, UpdateWorkOrderRequest.class);
+        validateBean(req);
+        WorkOrderDto dto = workOrderService.update(companyId, userId, op.entityId(), req);
+        if ("RESOLVE_CONFLICT".equals(action)) {
+            auditService.record(companyId, userId, "SYNC_CONFLICT_RESOLVED", "WORK_ORDER", op.entityId(),
+                    Map.of("operationId", op.operationId().toString(), "resolvedVersion", dto.version()));
+        }
+        return dto;
+    }
+
+    private ScheduleDto executeScheduleAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        return switch (action) {
+            case "CREATE" -> {
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("id", op.entityId());
+                ScheduleCreateRequest req = canonicalMapper.convertValue(raw, ScheduleCreateRequest.class);
+                validateBean(req);
+                yield scheduleService.create(companyId, userId, req);
+            }
+            case "UPDATE", "RESOLVE_CONFLICT" -> {
+                if (op.baseVersion() == null) {
+                    throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "MISSING_BASE_VERSION", "baseVersion is required for update operations");
+                }
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("version", op.baseVersion());
+                ScheduleUpdateRequest req = canonicalMapper.convertValue(raw, ScheduleUpdateRequest.class);
+                validateBean(req);
+                ScheduleDto dto = scheduleService.update(companyId, userId, op.entityId(), req);
+                if ("RESOLVE_CONFLICT".equals(action)) {
+                    auditService.record(companyId, userId, "SYNC_CONFLICT_RESOLVED", "SCHEDULE", op.entityId(),
+                            Map.of("operationId", op.operationId().toString(), "resolvedVersion", dto.version()));
+                }
+                yield dto;
+            }
+            default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Unsupported schedule sync action: " + op.action());
+        };
+    }
+
+    private CompletionDto executeCompletionAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        if (!"CREATE".equals(action)) {
+            throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Completions are append-only; only CREATE is supported.");
+        }
+        Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+        Object woObj = raw.remove("workOrderId");
+        if (woObj == null) {
+            throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "MISSING_WORK_ORDER_ID", "workOrderId is required for completion sync");
+        }
+        UUID workOrderId = UUID.fromString(String.valueOf(woObj));
+        raw.put("id", op.entityId());
+        CreateCompletionRequest req = canonicalMapper.convertValue(raw, CreateCompletionRequest.class);
+        validateBean(req);
+        return completionService.record(companyId, userId, workOrderId, req);
+    }
+
+    private InvoiceDto executeInvoiceAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        return switch (action) {
+            case "CREATE" -> {
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("id", op.entityId());
+                CreateInvoiceDraftRequest req = canonicalMapper.convertValue(raw, CreateInvoiceDraftRequest.class);
+                validateBean(req);
+                yield billingService.createDraft(companyId, userId, req);
+            }
+            case "UPDATE", "RESOLVE_CONFLICT" -> {
+                if (op.baseVersion() == null) {
+                    throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "MISSING_BASE_VERSION", "baseVersion is required for update operations");
+                }
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("version", op.baseVersion());
+                UpdateInvoiceDraftRequest req = canonicalMapper.convertValue(raw, UpdateInvoiceDraftRequest.class);
+                validateBean(req);
+                InvoiceDto dto = billingService.updateDraft(companyId, userId, op.entityId(), req);
+                if ("RESOLVE_CONFLICT".equals(action)) {
+                    auditService.record(companyId, userId, "SYNC_CONFLICT_RESOLVED", "INVOICE", op.entityId(),
+                            Map.of("operationId", op.operationId().toString(), "resolvedVersion", dto.version()));
+                }
+                yield dto;
+            }
+            default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "ONLINE_REQUIRED_ACTION",
+                    "Only DRAFT invoice sync is permitted offline; official invoice finalization requires online connection.");
+        };
+    }
+
+    private PaymentDto executePaymentAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        if (!"CREATE".equals(action)) {
+            throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Offline sync only permits provisional CREATE for payments; allocation/void require online connection.");
+        }
+        Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+        raw.put("id", op.entityId());
+        RecordPaymentRequest req = canonicalMapper.convertValue(raw, RecordPaymentRequest.class);
+        validateBean(req);
+        return paymentService.record(companyId, userId, req);
     }
 
     private <T> void validateBean(T bean) {

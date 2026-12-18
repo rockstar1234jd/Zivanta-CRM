@@ -2,11 +2,14 @@ package com.zivanta.crm.client;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zivanta.crm.audit.AuditLogEntity;
+import com.zivanta.crm.audit.AuditLogRepository;
 import com.zivanta.crm.audit.AuditService;
 import com.zivanta.crm.client.ClientDtos.AddressDto;
 import com.zivanta.crm.client.ClientDtos.AddressInput;
 import com.zivanta.crm.client.ClientDtos.ClientCreateRequest;
 import com.zivanta.crm.client.ClientDtos.ClientDto;
+import com.zivanta.crm.client.ClientDtos.ClientTimelineEventDto;
 import com.zivanta.crm.client.ClientDtos.ClientUpdateRequest;
 import com.zivanta.crm.client.ClientDtos.ContactDto;
 import com.zivanta.crm.client.ClientDtos.ContactInput;
@@ -36,6 +39,7 @@ public class ClientService {
     private final ClientContactRepository contactRepository;
     private final ClientAddressRepository addressRepository;
     private final AuditService auditService;
+    private final AuditLogRepository auditLogRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
@@ -45,6 +49,7 @@ public class ClientService {
             ClientContactRepository contactRepository,
             ClientAddressRepository addressRepository,
             AuditService auditService,
+            AuditLogRepository auditLogRepository,
             ApplicationEventPublisher eventPublisher,
             EntityManager entityManager,
             ObjectMapper objectMapper
@@ -53,6 +58,7 @@ public class ClientService {
         this.contactRepository = contactRepository;
         this.addressRepository = addressRepository;
         this.auditService = auditService;
+        this.auditLogRepository = auditLogRepository;
         this.eventPublisher = eventPublisher;
         this.entityManager = entityManager;
         this.objectMapper = objectMapper;
@@ -60,11 +66,24 @@ public class ClientService {
 
     @Transactional(readOnly = true)
     public PageResponse<ClientDto> list(UUID companyId, ClientStatus status, String search, int page, int size) {
-        String normalizedSearch = (search == null || search.isBlank()) ? null : search.trim();
-        Page<ClientEntity> result = clientRepository.searchClients(
-                companyId,
-                status,
-                normalizedSearch,
+        String normalizedSearch = (search == null || search.isBlank()) ? null : search.trim().toLowerCase();
+        org.springframework.data.jpa.domain.Specification<ClientEntity> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("companyId"), companyId));
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (normalizedSearch != null) {
+                String pattern = "%" + normalizedSearch + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("name")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("gstin"), "")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        Page<ClientEntity> result = clientRepository.findAll(
+                spec,
                 PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), Sort.by(Sort.Direction.ASC, "name"))
         );
         return PageResponse.from(result.map(this::toDto));
@@ -75,6 +94,24 @@ public class ClientService {
         ClientEntity client = clientRepository.findByCompanyIdAndId(companyId, clientId)
                 .orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "CLIENT_NOT_FOUND", "Client not found"));
         return toDto(client);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ClientTimelineEventDto> timeline(UUID companyId, UUID clientId) {
+        clientRepository.findByCompanyIdAndId(companyId, clientId)
+                .orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "CLIENT_NOT_FOUND", "Client not found"));
+        List<AuditLogEntity> logs = auditLogRepository.findByCompanyIdAndEntityIdOrderByCreatedAtDesc(
+                companyId, clientId, PageRequest.of(0, 50));
+        return logs.stream()
+                .map(l -> new ClientTimelineEventDto(
+                        l.getId(),
+                        l.getAction(),
+                        l.getEntityType(),
+                        l.getActorUserId(),
+                        l.getSummaryJson(),
+                        l.getCreatedAt()
+                ))
+                .toList();
     }
 
     @Transactional(noRollbackFor = ApiProblemException.class)

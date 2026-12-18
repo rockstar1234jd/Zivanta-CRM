@@ -196,8 +196,15 @@ export async function resolveConflictUseServer(
   db: ZivantaTenantDb,
   conflict: ConflictRecord
 ): Promise<void> {
-  await db.transaction('rw', db.clients, db.outbox, db.conflicts, async () => {
-    await db.clients.put({ ...conflict.serverEntity, syncState: 'SYNCED' });
+  await db.transaction('rw', db.clients, db.quotations, db.outbox, db.conflicts, async () => {
+    if (conflict.entityType === 'CLIENT') {
+      await db.clients.put({ ...(conflict.serverEntity as ClientRecord), syncState: 'SYNCED' });
+    } else {
+      await db.quotations.put({
+        ...(conflict.serverEntity as import('../types/models').QuotationRecord),
+        syncState: 'SYNCED'
+      });
+    }
     await db.outbox.delete(conflict.operationId);
     await db.conflicts.delete(conflict.id);
   });
@@ -210,10 +217,11 @@ export async function resolveConflictKeepLocal(
 ): Promise<void> {
   const now = new Date().toISOString();
   const payload = buildPayload(mergedInput);
+  const localClient = conflict.localEntity as ClientRecord;
 
   await db.transaction('rw', db.clients, db.outbox, db.conflicts, async () => {
     await db.clients.put({
-      ...conflict.localEntity,
+      ...localClient,
       name: String(payload.name),
       gstin: (payload.gstin as string | null) ?? null,
       stateCode: (payload.stateCode as string | null) ?? null,

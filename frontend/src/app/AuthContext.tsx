@@ -97,7 +97,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!coordinator) return;
     coordinator.start();
+    const unsubscribe = coordinator.subscribe((syncState) => {
+      if (syncState.phase === 'OFFLINE') {
+        setOfflineMode(true);
+      } else if (syncState.reachable) {
+        setOfflineMode(false);
+      }
+    });
+    const onOffline = () => setOfflineMode(true);
+    window.addEventListener('offline', onOffline);
     return () => {
+      unsubscribe();
+      window.removeEventListener('offline', onOffline);
       coordinator.stop();
     };
   }, [coordinator]);

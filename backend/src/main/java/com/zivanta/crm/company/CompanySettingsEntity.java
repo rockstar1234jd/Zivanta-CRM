@@ -5,9 +5,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -31,6 +34,19 @@ public class CompanySettingsEntity {
 
     @Column(length = 60)
     private String phone;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "bank_details_json", nullable = false, columnDefinition = "jsonb")
+    private Map<String, String> bankDetailsJson = Map.of();
+
+    @Column(name = "upi_id", length = 100)
+    private String upiId;
+
+    @Column(name = "default_terms_text", columnDefinition = "TEXT")
+    private String defaultTermsText;
+
+    @Column(name = "default_payment_terms_text", columnDefinition = "TEXT")
+    private String defaultPaymentTermsText;
 
     @Column(name = "quote_validity_days", nullable = false)
     private int quoteValidityDays = 30;
@@ -71,6 +87,14 @@ public class CompanySettingsEntity {
     public void setEmail(String email) { this.email = email; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public Map<String, String> getBankDetailsJson() { return bankDetailsJson; }
+    public void setBankDetailsJson(Map<String, String> bankDetailsJson) { this.bankDetailsJson = bankDetailsJson; }
+    public String getUpiId() { return upiId; }
+    public void setUpiId(String upiId) { this.upiId = upiId; }
+    public String getDefaultTermsText() { return defaultTermsText; }
+    public void setDefaultTermsText(String defaultTermsText) { this.defaultTermsText = defaultTermsText; }
+    public String getDefaultPaymentTermsText() { return defaultPaymentTermsText; }
+    public void setDefaultPaymentTermsText(String defaultPaymentTermsText) { this.defaultPaymentTermsText = defaultPaymentTermsText; }
     public int getQuoteValidityDays() { return quoteValidityDays; }
     public void setQuoteValidityDays(int quoteValidityDays) { this.quoteValidityDays = quoteValidityDays; }
     public BigDecimal getAdvancePct() { return advancePct; }

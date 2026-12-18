@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class ClientDtos {
@@ -94,5 +95,14 @@ public final class ClientDtos {
             Instant archivedAt,
             List<ContactDto> contacts,
             List<AddressDto> addresses
+    ) {}
+
+    public record ClientTimelineEventDto(
+            UUID id,
+            String action,
+            String entityType,
+            UUID actorUserId,
+            Map<String, Object> summary,
+            Instant createdAt
     ) {}
 }

@@ -1,0 +1,35 @@
+# Source PDFs and real company/client documents (never commit)
+reference/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Backend (Java / Maven)
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.log
+*.hprof
+
+# Local storage & backups
+storage/
+backups/
+*.dump
+*.sql.gz
+
+# Frontend (Node / Vite / PWA / Playwright)
+frontend/node_modules/
+frontend/dist/
+frontend/dev-dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json

@@ -1,0 +1,144 @@
+package com.zivanta.crm.config;
+
+import com.zivanta.crm.client.ClientDtos.AddressInput;
+import com.zivanta.crm.client.ClientDtos.ClientCreateRequest;
+import com.zivanta.crm.client.ClientDtos.ContactInput;
+import com.zivanta.crm.client.ClientRepository;
+import com.zivanta.crm.client.ClientService;
+import com.zivanta.crm.company.CompanyEntity;
+import com.zivanta.crm.company.CompanyRepository;
+import com.zivanta.crm.company.CompanySettingsEntity;
+import com.zivanta.crm.company.CompanySettingsRepository;
+import com.zivanta.crm.security.RoleEntity;
+import com.zivanta.crm.security.RoleRepository;
+import com.zivanta.crm.security.UserEntity;
+import com.zivanta.crm.security.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Component
+@Profile("dev")
+@ConditionalOnProperty(name = "zivanta.seed.demo", havingValue = "true")
+public class DevDataSeeder implements CommandLineRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DevDataSeeder.class);
+    public static final UUID DEMO_COMPANY_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    public static final UUID DEMO_ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000010");
+
+    private final CompanyRepository companyRepository;
+    private final CompanySettingsRepository settingsRepository;
+    private final RoleRepository roleRepository;
+    private final UserRepository userRepository;
+    private final ClientRepository clientRepository;
+    private final ClientService clientService;
+    private final PasswordEncoder passwordEncoder;
+
+    @Value("${zivanta.seed.admin-email:admin@zivanta-demo.local}")
+    private String adminEmail;
+
+    @Value("${zivanta.seed.admin-password:ChangeMe@Local123!}")
+    private String adminPassword;
+
+    public DevDataSeeder(
+            CompanyRepository companyRepository,
+            CompanySettingsRepository settingsRepository,
+            RoleRepository roleRepository,
+            UserRepository userRepository,
+            ClientRepository clientRepository,
+            ClientService clientService,
+            PasswordEncoder passwordEncoder
+    ) {
+        this.companyRepository = companyRepository;
+        this.settingsRepository = settingsRepository;
+        this.roleRepository = roleRepository;
+        this.userRepository = userRepository;
+        this.clientRepository = clientRepository;
+        this.clientService = clientService;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Override
+    @Transactional
+    public void run(String... args) {
+        if (companyRepository.findById(DEMO_COMPANY_ID).isEmpty()) {
+            CompanyEntity company = new CompanyEntity();
+            company.setId(DEMO_COMPANY_ID);
+            company.setCode("ZIVANTA_DEMO");
+            company.setLegalName("Zivanta Demo Calibration Services Pvt. Ltd.");
+            company.setTradeName("Zivanta Demo");
+            companyRepository.save(company);
+
+            CompanySettingsEntity settings = new CompanySettingsEntity();
+            settings.setCompanyId(DEMO_COMPANY_ID);
+            settings.setStateCode("07");
+            settings.setAddressLine("Plot 42, Synthetic Industrial Estate, New Delhi - 110001");
+            settings.setEmail("demo@zivanta-demo.local");
+            settings.setPhone("+91 9000000001");
+            settingsRepository.save(settings);
+        }
+
+        if (userRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
+            RoleEntity adminRole = roleRepository.findByCode("ADMIN").orElseThrow();
+            UserEntity admin = new UserEntity();
+            admin.setId(DEMO_ADMIN_ID);
+            admin.setCompanyId(DEMO_COMPANY_ID);
+            admin.setEmail(adminEmail);
+            admin.setFullName("Demo Administrator");
+            admin.setPasswordHash(passwordEncoder.encode(adminPassword));
+            admin.setActive(true);
+            admin.setRoles(Set.of(adminRole));
+            userRepository.save(admin);
+            log.info("Seeded dev demo admin user: {}", adminEmail);
+        }
+
+        if (clientRepository.count() == 0) {
+            seedClient("Apex Precision Engineering Pvt. Ltd.", "07", "29ABCDE1234F1Z5",
+                    "Raghav Mehta", "raghav@apex-demo.local", "+91 9000000101",
+                    "Unit 14, Okhla Industrial Area Phase II", "New Delhi", "Delhi", "110020");
+            seedClient("Horizon Asphalt & Testing Labs", "07", null,
+                    "Priya Nair", "priya@horizon-demo.local", "+91 9000000102",
+                    "Sector 18, Gurugram Road", "Gurugram", "Haryana", "122015");
+            seedClient("Metro Thermo Controls India", "27", "27AABCM9999K1Z2",
+                    "Suresh Kulkarni", "suresh@metrothermo-demo.local", "+91 9000000103",
+                    "MIDC Bhosari Plot 78", "Pune", "Maharashtra", "411026");
+        }
+    }
+
+    private void seedClient(
+            String name,
+            String stateCode,
+            String gstin,
+            String contactName,
+            String contactEmail,
+            String contactPhone,
+            String line1,
+            String city,
+            String state,
+            String pincode
+    ) {
+        clientService.create(
+                DEMO_COMPANY_ID,
+                DEMO_ADMIN_ID,
+                new ClientCreateRequest(
+                        null,
+                        name,
+                        gstin,
+                        stateCode,
+                        "Synthetic demo record for local Sprint 1 development.",
+                        List.of(new ContactInput(null, contactName, "Quality Manager", contactEmail, contactPhone, true)),
+                        List.of(new AddressInput(null, "BOTH", line1, null, city, state, stateCode, pincode, true))
+                )
+        );
+    }
+}

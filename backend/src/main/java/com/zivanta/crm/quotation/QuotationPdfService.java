@@ -207,6 +207,8 @@ public class QuotationPdfService {
             addKvRow(totals, "Amount", "₹ " + model.subtotal, fBody, fBody, true);
             if ("INTER_STATE".equals(model.taxMode)) {
                 addKvRow(totals, "IGST", "₹ " + model.igst, fBody, fBody, true);
+            } else if ("NON_GST".equals(model.taxMode) || "EXEMPT".equals(model.taxMode)) {
+                addKvRow(totals, "NON_GST".equals(model.taxMode) ? "Tax (Non-GST)" : "Tax (Exempt)", "₹ 0.00", fBody, fBody, true);
             } else {
                 addKvRow(totals, "CGST", "₹ " + model.cgst, fBody, fBody, true);
                 addKvRow(totals, "SGST", "₹ " + model.sgst, fBody, fBody, true);

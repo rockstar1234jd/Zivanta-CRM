@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BarChart3,
   CalendarClock,
   ClipboardList,
   Columns3,
@@ -10,10 +11,12 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
   Users,
   WifiOff,
   X
@@ -24,12 +27,15 @@ import { SyncStatusBadge } from '../components/SyncStatusBadge';
 
 export type NavTab =
   | 'dashboard'
+  | 'leads'
   | 'pipeline'
   | 'clients'
   | 'quotations'
   | 'workorders'
   | 'schedule'
   | 'billing'
+  | 'reports'
+  | 'integrations'
   | 'sync'
   | 'settings';
 
@@ -44,12 +50,15 @@ interface AppShellProps {
 
 const TAB_TITLE: Record<NavTab, string> = {
   dashboard: 'Dashboard',
-  pipeline: 'Delivery Pipeline',
-  clients: 'Clients',
+  leads: 'Leads & Enquiries',
+  pipeline: '11-Stage Pipeline',
+  clients: 'Customer Data Base',
   quotations: 'Quotations',
   workorders: 'Work Orders',
   schedule: 'Schedule & Visits',
-  billing: 'Billing & Payments',
+  billing: 'Billing (GST / Non-GST) & Payments',
+  reports: 'Complete Report',
+  integrations: 'Integrations & CSV',
   sync: 'Sync Centre',
   settings: 'Settings & Administration'
 };
@@ -78,12 +87,15 @@ export function AppShell({
 
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'pipeline', label: 'Pipeline', icon: Columns3 },
-    { id: 'clients', label: 'Clients', icon: Users },
+    { id: 'leads', label: 'Leads & Follow-ups', icon: Sparkles },
+    { id: 'pipeline', label: '11-Stage Pipeline', icon: Columns3 },
+    { id: 'clients', label: 'Clients (Customer DB)', icon: Users },
     { id: 'quotations', label: 'Quotations', icon: FileText },
     { id: 'workorders', label: 'Work Orders', icon: ClipboardList },
     { id: 'schedule', label: 'Schedule', icon: CalendarClock },
-    { id: 'billing', label: 'Billing', icon: IndianRupee },
+    { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
+    { id: 'reports', label: 'Complete Report', icon: BarChart3 },
+    { id: 'integrations', label: 'Integrations', icon: Plug },
     { id: 'sync', label: 'Sync Centre', icon: RefreshCw },
     { id: 'settings', label: 'Settings', icon: Settings }
   ];
@@ -300,10 +312,13 @@ export function AppShell({
             </div>
             {(
               [
-                { id: 'pipeline', label: 'Pipeline', icon: Columns3 },
+                { id: 'leads', label: 'Leads & Follow-ups', icon: Sparkles },
+                { id: 'pipeline', label: '11-Stage Pipeline', icon: Columns3 },
                 { id: 'workorders', label: 'Work Orders', icon: ClipboardList },
                 { id: 'schedule', label: 'Schedule & Visits', icon: CalendarClock },
                 { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
+                { id: 'reports', label: 'Complete Report', icon: BarChart3 },
+                { id: 'integrations', label: 'Integrations & CSV', icon: Plug },
                 { id: 'settings', label: 'Settings & Administration', icon: Settings }
               ] as const
             ).map((m) => {

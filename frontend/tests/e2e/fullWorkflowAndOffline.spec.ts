@@ -4,10 +4,10 @@ import { expect, test } from '@playwright/test';
 const ADMIN_EMAIL = 'admin@zivanta-demo.local';
 const DEMO_PASSWORD = 'ChangeMe@Local123!';
 
-test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core accessibility check', async ({
+test('Full 11-stage CRM lifecycle, Leads, Meetings, Integrations, Complete Report, Non-GST & WCAG 2.2 AA', async ({
   browser
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
   const page = await ctx.newPage();
 
@@ -22,6 +22,22 @@ test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core 
   const dashA11y = await new AxeBuilder({ page }).analyze();
   const severeDash = dashA11y.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
   expect(severeDash).toEqual([]);
+
+  // 0. Leads (Stages 1-7): Create JustDial enquiry -> Log Meeting -> Promote to Client
+  await page.getByTestId('nav-leads').click();
+  await page.getByTestId('new-lead-btn').click();
+  await page.getByPlaceholder('e.g., Pressure & Thermal Calibration').fill('E2E JustDial Gauge Enquiry');
+  await page.getByLabel('Contact Person *').fill('Karan Mehta');
+  await page.getByTestId('save-lead-btn').click();
+  await expect(page.getByText('E2E JustDial Gauge Enquiry').first()).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: /Schedule Meeting \/ Follow-up/i }).click();
+  await page.getByPlaceholder('Meeting / Activity subject...').fill('Requirement Scope Call');
+  await page.getByRole('button', { name: 'Save Activity' }).click();
+  await expect(page.getByText(/MEETING logged on ZTSS\/LD\//)).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: /Promote to Client/i }).click();
+  await expect(page.getByText(/Promoted to Client cleanly/i)).toBeVisible({ timeout: 15_000 });
 
   // 1. Create A02 fixture quote, issue, accept, convert to Work Order
   await page.getByTestId('nav-quotations').click();
@@ -43,7 +59,6 @@ test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core 
   await expect(page.getByTestId('quote-convert-btn')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('quote-convert-btn').click();
 
-  // Navigates to Work Orders
   await expect(page.getByText(/ZTSS\/WO\//).first()).toBeVisible({ timeout: 15_000 });
 
   // 2. Schedule a visit on Schedule tab
@@ -53,7 +68,7 @@ test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core 
   await page.getByRole('button', { name: 'Create Schedule' }).click();
   await expect(page.getByText('Demo Lab Bay 1').first()).toBeVisible({ timeout: 15_000 });
 
-  // 3. Back to Work Orders: A12 queue attachment offline, reconnect, complete with checklist
+  // 3. Work Orders: offline attachment queue + reconnect + completion checklist
   await page.getByTestId('nav-workorders').click();
   await ctx.setOffline(true);
   const fileInput = page.locator('input[type="file"]');
@@ -72,7 +87,7 @@ test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core 
   await page.getByRole('button', { name: 'Save Completion Record' }).click();
   await expect(page.getByText(/Completion & verified checklist recorded/i)).toBeVisible({ timeout: 10_000 });
 
-  // 4. Create Invoice Draft -> A11 Offline Finalize Block -> Online Finalize -> Payment -> PAID
+  // 4. Invoice Draft -> Offline Finalize Guard -> Online Finalize -> Payment -> PAID
   await page.getByRole('button', { name: /Prepare Invoice Draft/i }).click();
   await expect(page.getByText('DRAFT INV').first()).toBeVisible({ timeout: 15_000 });
 
@@ -104,12 +119,19 @@ test('Full 6-stage lifecycle (A01/A02/A11/A12), responsive layout, and axe-core 
   await page.getByRole('button', { name: /^Invoices/i }).click();
   await expect(page.getByText('PAID').first()).toBeVisible({ timeout: 15_000 });
 
-  // 5. Verify 6-stage Pipeline shows Billed & PAID
+  // 5. Verify 11-Stage Pipeline shows Stage 11 Payment Status + Settled
   await page.getByTestId('nav-pipeline').click();
-  await expect(page.getByRole('heading', { name: /6\. Billed \/ Payments/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /11\. Payment Status/i })).toBeVisible();
   await expect(page.getByText('Settled').first()).toBeVisible({ timeout: 15_000 });
 
-  // 6. Responsive horizontal overflow check across 360, 390, 768, 1024, 1440 px
+  // 6. Verify Complete Report & Integrations pages render cleanly
+  await page.getByTestId('nav-reports').click();
+  await expect(page.getByRole('heading', { name: /Complete Lifecycle Report/i })).toBeVisible();
+  await page.getByTestId('nav-integrations').click();
+  await expect(page.getByRole('heading', { name: /Integrations & Customer Database/i })).toBeVisible();
+  await expect(page.getByTestId('toggle-JUSTDIAL')).toBeVisible({ timeout: 15_000 });
+
+  // 7. Responsive horizontal overflow check across 360, 390, 768, 1024, 1440 px
   for (const width of [360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 820 });
     await page.waitForTimeout(150);

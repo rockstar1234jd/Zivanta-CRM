@@ -299,7 +299,7 @@ class BillingAndPaymentIntegrationTest {
 
         mockMvc.perform(get("/api/v1/pipeline").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.entityId == '" + invoiceId + "')].stage").value("BILLED"))
+                .andExpect(jsonPath("$[?(@.entityId == '" + invoiceId + "')].stage").value("PAYMENT_STATUS"))
                 .andExpect(jsonPath("$[?(@.entityId == '" + invoiceId + "')].status").value("PAID"));
 
         // 9. Sync rejects INVOICE FINALIZE offline mutation

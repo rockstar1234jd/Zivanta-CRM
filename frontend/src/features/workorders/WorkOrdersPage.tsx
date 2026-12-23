@@ -220,7 +220,7 @@ export function WorkOrdersPage({ onNavigate }: WorkOrdersPageProps) {
     const today = new Date().toISOString().slice(0, 10);
     const due = new Date(Date.now() + 15 * 86400_000).toISOString().slice(0, 10);
     const snap = selected.quotationSnapshot ?? {};
-    const taxMode = (snap.taxMode as 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT' | undefined) ?? 'INTRA_STATE';
+    const taxMode = (snap.taxMode as 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT' | 'NON_GST' | undefined) ?? 'INTRA_STATE';
     await createInvoiceDraftOffline(
       db,
       user.companyId,

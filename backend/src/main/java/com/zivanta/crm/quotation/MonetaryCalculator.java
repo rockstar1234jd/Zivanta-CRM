@@ -83,7 +83,9 @@ public final class MonetaryCalculator {
             }
 
             BigDecimal lineAmount = in.qty().multiply(rate).setScale(2, rm);
-            BigDecimal effectiveGstRate = taxMode == TaxMode.EXEMPT ? BigDecimal.ZERO.setScale(2, rm) : gstRate;
+            BigDecimal effectiveGstRate = (taxMode == TaxMode.EXEMPT || taxMode == TaxMode.NON_GST)
+                    ? BigDecimal.ZERO.setScale(2, rm)
+                    : gstRate;
             BigDecimal lineTax = lineAmount.multiply(effectiveGstRate).divide(HUNDRED, 2, rm);
             BigDecimal lineTotal = lineAmount.add(lineTax).setScale(2, rm);
 
@@ -122,7 +124,7 @@ public final class MonetaryCalculator {
         }
 
         BigDecimal siteVisitTax = BigDecimal.ZERO.setScale(2, rm);
-        if (siteVisitTaxable && taxMode != TaxMode.EXEMPT && siteVisit.compareTo(BigDecimal.ZERO) > 0) {
+        if (siteVisitTaxable && taxMode != TaxMode.EXEMPT && taxMode != TaxMode.NON_GST && siteVisit.compareTo(BigDecimal.ZERO) > 0) {
             siteVisitTax = siteVisit.multiply(SITE_VISIT_GST_RATE).divide(HUNDRED, 2, rm);
         }
 

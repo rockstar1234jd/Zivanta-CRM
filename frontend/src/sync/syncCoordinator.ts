@@ -5,6 +5,7 @@ import type {
   ClientRecord,
   CompletionRecord,
   InvoiceRecord,
+  LeadRecord,
   OutboxOperation,
   PaymentRecord,
   QuotationRecord,
@@ -292,6 +293,9 @@ export class SyncCoordinator {
 
   private async putSyncedEntity(entityType: SyncEntityType, payload: Record<string, unknown>): Promise<void> {
     switch (entityType) {
+      case 'LEAD':
+        await this.db.leads.put({ ...(payload as unknown as Omit<LeadRecord, 'syncState'>), syncState: 'SYNCED' });
+        break;
       case 'CLIENT':
         await this.db.clients.put({ ...(payload as unknown as Omit<ClientRecord, 'syncState'>), syncState: 'SYNCED' });
         break;
@@ -318,6 +322,8 @@ export class SyncCoordinator {
 
   private async getLocalEntity(entityType: SyncEntityType, entityId: string): Promise<Record<string, unknown> | undefined> {
     switch (entityType) {
+      case 'LEAD':
+        return (await this.db.leads.get(entityId)) as unknown as Record<string, unknown> | undefined;
       case 'CLIENT':
         return (await this.db.clients.get(entityId)) as unknown as Record<string, unknown> | undefined;
       case 'QUOTATION':
@@ -341,6 +347,9 @@ export class SyncCoordinator {
     syncState: 'CONFLICT' | 'FAILED'
   ): Promise<void> {
     switch (entityType) {
+      case 'LEAD':
+        await this.db.leads.update(entityId, { syncState });
+        break;
       case 'CLIENT':
         await this.db.clients.update(entityId, { syncState });
         break;
@@ -418,6 +427,7 @@ export class SyncCoordinator {
     await this.db.transaction(
       'rw',
       [
+        this.db.leads,
         this.db.clients,
         this.db.quotations,
         this.db.workOrders,
@@ -481,6 +491,7 @@ export class SyncCoordinator {
       await this.db.transaction(
         'rw',
         [
+          this.db.leads,
           this.db.clients,
           this.db.quotations,
           this.db.workOrders,

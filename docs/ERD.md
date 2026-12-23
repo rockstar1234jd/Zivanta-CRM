@@ -112,4 +112,4 @@ erDiagram
 - `V2__quotations_and_sequences.sql` (Sprint 3): `document_sequences`, `quotations`, `quotation_items`, `quotation_revisions`.
 - `V3__work_orders_po_schedule_completion.sql` (Sprint 4–5): `work_orders`, `work_order_items`, `purchase_orders`, `schedules`, `completions`, `completion_items`, `attachments`.
 - `V4__billing_and_payments.sql` (Sprint 6): `invoices`, `invoice_items`, `payments`, `payment_allocations`.
-- `V5__p1_catalogue_optional.sql` (Sprint 8, only if P1 approved): `instrument_categories`, `catalogue_items`.
+- `V5__leads_integrations_nongst.sql`: `leads`, `lead_activities`, `integration_configs`, `LEAD` doc sequence type, and `NON_GST` tax mode across quotations and invoices.

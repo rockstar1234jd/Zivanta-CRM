@@ -7,6 +7,9 @@ import type {
   CompletionRecord,
   InvoiceRecord,
   JobType,
+  LeadRecord,
+  LeadSource,
+  LeadStage,
   OutboxOperation,
   PaymentMethod,
   PaymentRecord,
@@ -546,4 +549,157 @@ export async function uploadOrQueueAttachment(
   };
   await db.attachmentsQueue.put(queued);
   return { mode: 'QUEUED', id };
+}
+
+export async function createLeadOffline(
+  db: ZivantaTenantDb,
+  companyId: string,
+  input: {
+    title: string;
+    companyName?: string | null;
+    contactName: string;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    source: LeadSource;
+    clientId?: string | null;
+    nextFollowUpAt?: string | null;
+    estimatedValueInr?: string | null;
+    notes?: string | null;
+  }
+): Promise<LeadRecord> {
+  const id = generateUuid();
+  const now = new Date().toISOString();
+  const record: LeadRecord = {
+    id,
+    companyId,
+    leadNumber: `LD-LOCAL-${id.slice(0, 6).toUpperCase()}`,
+    title: input.title.trim(),
+    companyName: input.companyName?.trim() || null,
+    contactName: input.contactName.trim(),
+    contactPhone: input.contactPhone?.trim() || null,
+    contactEmail: input.contactEmail?.trim() || null,
+    source: input.source,
+    stage: 'NEW_LEAD',
+    clientId: input.clientId ?? null,
+    clientName: null,
+    quotationId: null,
+    workOrderId: null,
+    lostReason: null,
+    nextFollowUpAt: input.nextFollowUpAt ?? null,
+    estimatedValueInr: input.estimatedValueInr ?? null,
+    notes: input.notes?.trim() || null,
+    ownerUserId: null,
+    externalRef: null,
+    version: 0,
+    createdAt: now,
+    updatedAt: now,
+    activities: [],
+    syncState: 'PENDING'
+  };
+
+  await db.transaction('rw', db.leads, db.outbox, async () => {
+    await db.leads.put(record);
+    await db.outbox.put({
+      operationId: generateUuid(),
+      entityType: 'LEAD',
+      entityId: id,
+      action: 'CREATE',
+      baseVersion: null,
+      dependsOn: [],
+      payload: {
+        title: record.title,
+        companyName: record.companyName,
+        contactName: record.contactName,
+        contactPhone: record.contactPhone,
+        contactEmail: record.contactEmail,
+        source: record.source,
+        stage: record.stage,
+        clientId: record.clientId,
+        nextFollowUpAt: record.nextFollowUpAt,
+        estimatedValueInr: record.estimatedValueInr,
+        notes: record.notes
+      },
+      createdAt: now,
+      attemptCount: 0,
+      state: 'PENDING'
+    });
+  });
+  return record;
+}
+
+export async function updateLeadOffline(
+  db: ZivantaTenantDb,
+  existing: LeadRecord,
+  patch: {
+    stage?: LeadStage;
+    lostReason?: string | null;
+    nextFollowUpAt?: string | null;
+    notes?: string | null;
+    clientId?: string | null;
+    quotationId?: string | null;
+    workOrderId?: string | null;
+  }
+): Promise<LeadRecord> {
+  const now = new Date().toISOString();
+  const updated: LeadRecord = {
+    ...existing,
+    stage: patch.stage ?? existing.stage,
+    lostReason: patch.lostReason !== undefined ? patch.lostReason : existing.lostReason,
+    nextFollowUpAt: patch.nextFollowUpAt !== undefined ? patch.nextFollowUpAt : existing.nextFollowUpAt,
+    notes: patch.notes !== undefined ? patch.notes : existing.notes,
+    clientId: patch.clientId !== undefined ? patch.clientId : existing.clientId,
+    quotationId: patch.quotationId !== undefined ? patch.quotationId : existing.quotationId,
+    workOrderId: patch.workOrderId !== undefined ? patch.workOrderId : existing.workOrderId,
+    updatedAt: now,
+    syncState: 'PENDING'
+  };
+
+  const payload = {
+    stage: updated.stage,
+    lostReason: updated.lostReason ?? null,
+    nextFollowUpAt: updated.nextFollowUpAt ?? null,
+    notes: updated.notes ?? null,
+    clientId: updated.clientId ?? null,
+    quotationId: updated.quotationId ?? null,
+    workOrderId: updated.workOrderId ?? null
+  };
+
+  await db.transaction('rw', db.leads, db.outbox, async () => {
+    await db.leads.put(updated);
+    const pendingCreate = await db.outbox
+      .where('entityId')
+      .equals(existing.id)
+      .filter((o) => o.entityType === 'LEAD' && o.state === 'PENDING' && o.action === 'CREATE')
+      .first();
+
+    if (pendingCreate) {
+      await db.outbox.update(pendingCreate.operationId, {
+        payload: { ...pendingCreate.payload, ...payload },
+        createdAt: now
+      });
+    } else {
+      const pendingUpdate = await db.outbox
+        .where('entityId')
+        .equals(existing.id)
+        .filter((o) => o.entityType === 'LEAD' && o.state === 'PENDING' && o.action === 'UPDATE')
+        .first();
+      if (pendingUpdate) {
+        await db.outbox.update(pendingUpdate.operationId, { payload, createdAt: now });
+      } else {
+        await db.outbox.put({
+          operationId: generateUuid(),
+          entityType: 'LEAD',
+          entityId: existing.id,
+          action: 'UPDATE',
+          baseVersion: existing.version,
+          dependsOn: [],
+          payload,
+          createdAt: now,
+          attemptCount: 0,
+          state: 'PENDING'
+        });
+      }
+    }
+  });
+  return updated;
 }

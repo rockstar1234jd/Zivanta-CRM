@@ -102,7 +102,10 @@ public class InvoicePdfService {
             leftHeader.setBorder(Rectangle.NO_BORDER);
             leftHeader.addElement(new Paragraph("ZIVANTA", fBrand));
             leftHeader.addElement(new Paragraph("TECHNICAL SOLUTION AND SERVICES", fSub));
-            leftHeader.addElement(new Paragraph("PROPOSED TAX INVOICE (NON-FISCAL SYSTEM BILLING)", fMuted));
+            boolean isNonGst = "NON_GST".equals(model.taxMode);
+            leftHeader.addElement(new Paragraph(
+                    isNonGst ? "NON-GST INVOICE / BILL OF SUPPLY" : "PROPOSED TAX INVOICE (NON-FISCAL SYSTEM BILLING)",
+                    fMuted));
             header.addCell(leftHeader);
 
             PdfPCell rightHeader = new PdfPCell();
@@ -143,7 +146,7 @@ public class InvoicePdfService {
             metaWrap.addCell(spacer);
 
             PdfPTable invBox = new PdfPTable(1);
-            invBox.addCell(bannerCell("PROPOSED TAX INVOICE", fTitle));
+            invBox.addCell(bannerCell(isNonGst ? "NON-GST BILL OF SUPPLY" : "PROPOSED TAX INVOICE", fTitle));
             PdfPTable kv = new PdfPTable(new float[]{1.05f, 1.25f});
             addKvRow(kv, "Invoice No.:", model.invoiceNumber, fBold, fBody);
             addKvRow(kv, "Invoice Date:", model.invoiceDate, fBold, fBody);
@@ -218,6 +221,8 @@ public class InvoicePdfService {
             }
             if ("INTER_STATE".equals(model.taxMode)) {
                 addSummaryRow(totals, "IGST", "₹ " + model.igstAmount, fBody, false);
+            } else if ("NON_GST".equals(model.taxMode) || "EXEMPT".equals(model.taxMode)) {
+                addSummaryRow(totals, "NON_GST".equals(model.taxMode) ? "Tax (Non-GST)" : "Tax (Exempt)", "₹ 0.00", fBody, false);
             } else {
                 addSummaryRow(totals, "CGST", "₹ " + model.cgstAmount, fBody, false);
                 addSummaryRow(totals, "SGST", "₹ " + model.sgstAmount, fBody, false);

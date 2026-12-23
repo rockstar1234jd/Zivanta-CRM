@@ -16,6 +16,10 @@ import com.zivanta.crm.common.ApiProblemException;
 import com.zivanta.crm.completion.CompletionDtos.CompletionDto;
 import com.zivanta.crm.completion.CompletionDtos.CreateCompletionRequest;
 import com.zivanta.crm.completion.CompletionService;
+import com.zivanta.crm.lead.LeadDtos.LeadCreateRequest;
+import com.zivanta.crm.lead.LeadDtos.LeadDto;
+import com.zivanta.crm.lead.LeadDtos.LeadUpdateRequest;
+import com.zivanta.crm.lead.LeadService;
 import com.zivanta.crm.payment.PaymentDtos.PaymentDto;
 import com.zivanta.crm.payment.PaymentDtos.RecordPaymentRequest;
 import com.zivanta.crm.payment.PaymentService;
@@ -72,6 +76,7 @@ public class SyncService {
     private final CompletionService completionService;
     private final BillingService billingService;
     private final PaymentService paymentService;
+    private final LeadService leadService;
     private final AuditService auditService;
     private final Validator validator;
     private final ObjectMapper canonicalMapper;
@@ -87,6 +92,7 @@ public class SyncService {
             CompletionService completionService,
             BillingService billingService,
             PaymentService paymentService,
+            LeadService leadService,
             AuditService auditService,
             Validator validator,
             ObjectMapper objectMapper,
@@ -101,6 +107,7 @@ public class SyncService {
         this.completionService = completionService;
         this.billingService = billingService;
         this.paymentService = paymentService;
+        this.leadService = leadService;
         this.auditService = auditService;
         this.validator = validator;
         this.canonicalMapper = objectMapper.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -212,7 +219,7 @@ public class SyncService {
 
         String entityType = op.entityType().toUpperCase();
         String action = op.action().toUpperCase();
-        if (!Set.of("CLIENT", "QUOTATION", "WORK_ORDER", "SCHEDULE", "COMPLETION", "INVOICE", "PAYMENT").contains(entityType)) {
+        if (!Set.of("LEAD", "CLIENT", "QUOTATION", "WORK_ORDER", "SCHEDULE", "COMPLETION", "INVOICE", "PAYMENT").contains(entityType)) {
             return new SyncOperationResult(
                     op.operationId(), op.entityType(), op.entityId(),
                     "REJECTED", false, null, null,
@@ -230,6 +237,12 @@ public class SyncService {
 
         try {
             SyncOperationResult result = switch (entityType) {
+                case "LEAD" -> {
+                    LeadDto applied = executeLeadAction(companyId, userId, op);
+                    yield new SyncOperationResult(
+                            op.operationId(), "LEAD", applied.id(),
+                            "APPLIED", false, applied.version(), applied, null, null);
+                }
                 case "CLIENT" -> {
                     ClientDto applied = executeClientAction(companyId, userId, op);
                     yield new SyncOperationResult(
@@ -289,12 +302,18 @@ public class SyncService {
                     || "ACTIVE_INVOICE_EXISTS".equals(ex.getCode())
                     || "INVOICE_NOT_EDITABLE".equals(ex.getCode())
                     || "PAYMENT_ALREADY_EXISTS".equals(ex.getCode())
+                    || "LEAD_ALREADY_EXISTS".equals(ex.getCode())
                     || "INVALID_TRANSITION".equals(ex.getCode())) {
                 Object serverEntity = ex.getProperties().get("serverEntity");
                 Long serverVersion = ex.getProperties().get("serverVersion") instanceof Number n ? n.longValue() : null;
                 if (serverEntity == null) {
                     try {
                         switch (entityType) {
+                            case "LEAD" -> {
+                                LeadDto current = leadService.get(companyId, op.entityId());
+                                serverEntity = current;
+                                serverVersion = current.version();
+                            }
                             case "CLIENT" -> {
                                 ClientDto current = clientService.get(companyId, op.entityId());
                                 serverEntity = current;
@@ -409,6 +428,7 @@ public class SyncService {
     private boolean hasRolePermission(Set<String> roleCodes, String entityType, String action) {
         if (roleCodes.contains("ADMIN")) return true;
         return switch (entityType) {
+            case "LEAD" -> roleCodes.contains("SALES") || roleCodes.contains("OPERATIONS");
             case "CLIENT", "QUOTATION" -> roleCodes.contains("SALES");
             case "WORK_ORDER", "SCHEDULE", "COMPLETION" -> roleCodes.contains("SALES") || roleCodes.contains("OPERATIONS");
             case "INVOICE" -> "CREATE".equals(action)
@@ -534,6 +554,37 @@ public class SyncService {
         RecordPaymentRequest req = canonicalMapper.convertValue(raw, RecordPaymentRequest.class);
         validateBean(req);
         return paymentService.record(companyId, userId, req);
+    }
+
+    private LeadDto executeLeadAction(UUID companyId, UUID userId, SyncOperationRequest op) {
+        String action = op.action().toUpperCase();
+        return switch (action) {
+            case "CREATE" -> {
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("id", op.entityId());
+                LeadCreateRequest req = canonicalMapper.convertValue(raw, LeadCreateRequest.class);
+                validateBean(req);
+                yield leadService.create(companyId, userId, req);
+            }
+            case "UPDATE", "RESOLVE_CONFLICT" -> {
+                if (op.baseVersion() == null) {
+                    throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "MISSING_BASE_VERSION", "baseVersion is required for update operations");
+                }
+                Map<String, Object> raw = new LinkedHashMap<>(op.payload());
+                raw.put("version", op.baseVersion());
+                LeadUpdateRequest req = canonicalMapper.convertValue(raw, LeadUpdateRequest.class);
+                validateBean(req);
+                LeadDto dto = leadService.update(companyId, userId, op.entityId(), req);
+                if ("RESOLVE_CONFLICT".equals(action)) {
+                    auditService.record(companyId, userId, "SYNC_CONFLICT_RESOLVED", "LEAD", op.entityId(),
+                            Map.of("operationId", op.operationId().toString(), "resolvedVersion", dto.version()));
+                }
+                yield dto;
+            }
+            default -> throw new ApiProblemException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_ACTION", "Unsupported lead sync action: " + op.action());
+        };
     }
 
     private <T> void validateBean(T bean) {

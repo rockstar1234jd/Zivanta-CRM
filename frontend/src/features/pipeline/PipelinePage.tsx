@@ -6,12 +6,17 @@ import type { NavTab } from '../../layouts/AppShell';
 import type { PipelineCard, PipelineStage } from '../../types/models';
 
 const STAGES: { key: PipelineStage; label: string; color: string }[] = [
-  { key: 'QUOTATION_DRAFT', label: '1. Quote Draft', color: 'border-slate-300 bg-slate-50' },
-  { key: 'QUOTATION_SENT', label: '2. Quote Sent', color: 'border-blue-300 bg-blue-50/70' },
-  { key: 'ORDER_OPEN', label: '3. Accepted / Order Open', color: 'border-amber-300 bg-amber-50/70' },
-  { key: 'SCHEDULED', label: '4. Scheduled / In Progress', color: 'border-indigo-300 bg-indigo-50/70' },
-  { key: 'COMPLETED', label: '5. Completed / To Bill', color: 'border-teal-300 bg-teal-50/70' },
-  { key: 'BILLED', label: '6. Billed / Payments', color: 'border-emerald-300 bg-emerald-50/70' }
+  { key: 'NEW_LEAD', label: '1. New Lead / Add Client', color: 'border-slate-300 bg-slate-50' },
+  { key: 'CONTACTED', label: '2. Contacted (Call/WA/Mail)', color: 'border-sky-300 bg-sky-50/70' },
+  { key: 'MEETING_SCHEDULED', label: '3. Meeting / Discussion', color: 'border-cyan-300 bg-cyan-50/70' },
+  { key: 'QUOTATION_SENT', label: '4. Proposal / Quote Sent', color: 'border-blue-300 bg-blue-50/70' },
+  { key: 'NEGOTIATION', label: '5. Follow-up / Negotiation', color: 'border-violet-300 bg-violet-50/70' },
+  { key: 'ORDER_STATUS', label: '6. Order Status (Won/Lost)', color: 'border-amber-300 bg-amber-50/70' },
+  { key: 'PO_AWAITED', label: '7. PO / Confirmation Awaited', color: 'border-orange-300 bg-orange-50/70' },
+  { key: 'SCHEDULED', label: '8. Work / Delivery Schedule', color: 'border-indigo-300 bg-indigo-50/70' },
+  { key: 'COMPLETED', label: '9. Work Completion', color: 'border-teal-300 bg-teal-50/70' },
+  { key: 'BILLING', label: '10. Billing (GST / Non-GST)', color: 'border-lime-300 bg-lime-50/70' },
+  { key: 'PAYMENT_STATUS', label: '11. Payment Status', color: 'border-emerald-300 bg-emerald-50/70' }
 ];
 
 interface PipelinePageProps {
@@ -29,20 +34,53 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
   const loadFromOfflineDb = async () => {
     if (!db) return;
     const built: PipelineCard[] = [];
-    const [quotes, orders, invoices] = await Promise.all([
+    const [leads, quotes, orders, invoices] = await Promise.all([
+      db.leads.toArray(),
       db.quotations.toArray(),
       db.workOrders.toArray(),
       db.invoices.toArray()
     ]);
+
+    for (const l of leads) {
+      if (l.workOrderId || l.quotationId) continue;
+      const stageMap: Record<string, PipelineStage> = {
+        NEW_LEAD: 'NEW_LEAD',
+        CONTACTED: 'CONTACTED',
+        MEETING_SCHEDULED: 'MEETING_SCHEDULED',
+        QUOTATION_SENT: 'QUOTATION_SENT',
+        NEGOTIATION: 'NEGOTIATION',
+        CLOSED_WON: 'ORDER_STATUS',
+        CLOSED_LOST: 'ORDER_STATUS',
+        PO_AWAITED: 'PO_AWAITED'
+      };
+      built.push({
+        stage: stageMap[l.stage] ?? 'NEW_LEAD',
+        entityType: 'LEAD',
+        entityId: l.id,
+        referenceNumber: l.leadNumber,
+        title: l.title,
+        clientId: l.clientId ?? l.id,
+        clientName: l.companyName || l.contactName,
+        status: l.stage,
+        nextAction: 'Open Lead',
+        amountInr: l.estimatedValueInr ?? null,
+        relevantDate: l.nextFollowUpAt ? l.nextFollowUpAt.slice(0, 10) : null
+      });
+    }
 
     const invByWo = new Map(
       invoices.filter((i) => i.status !== 'VOID').map((i) => [i.workOrderId, i])
     );
 
     for (const q of quotes) {
-      if (!['DRAFT', 'SENT', 'ACCEPTED'].includes(q.status)) continue;
+      if (!['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED'].includes(q.status)) continue;
       built.push({
-        stage: q.status === 'DRAFT' ? 'QUOTATION_DRAFT' : q.status === 'SENT' ? 'QUOTATION_SENT' : 'ORDER_OPEN',
+        stage:
+          q.status === 'ACCEPTED'
+            ? 'PO_AWAITED'
+            : q.status === 'REJECTED'
+              ? 'ORDER_STATUS'
+              : 'QUOTATION_SENT',
         entityType: 'QUOTATION',
         entityId: q.id,
         referenceNumber: q.quoteNumber ?? 'DRAFT',
@@ -50,7 +88,7 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
         clientId: q.clientId,
         clientName: q.clientName,
         status: q.status,
-        nextAction: q.status === 'DRAFT' ? 'Issue Quote' : q.status === 'SENT' ? 'Mark Accepted' : 'Convert to Order',
+        nextAction: q.status === 'DRAFT' ? 'Issue Quote' : q.status === 'SENT' ? 'Follow Up / Accept' : q.status === 'ACCEPTED' ? 'Convert to Order' : 'Revise Quote',
         amountInr: q.totalAmount,
         relevantDate: q.validTill
       });
@@ -61,7 +99,7 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
       const inv = invByWo.get(wo.id);
       if (inv && inv.status === 'ISSUED') {
         built.push({
-          stage: 'BILLED',
+          stage: 'PAYMENT_STATUS',
           entityType: 'INVOICE',
           entityId: inv.id,
           referenceNumber: inv.invoiceNumber ?? 'INV',
@@ -75,8 +113,31 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
         });
         continue;
       }
+      if (inv && inv.status === 'DRAFT') {
+        built.push({
+          stage: 'BILLING',
+          entityType: 'INVOICE',
+          entityId: inv.id,
+          referenceNumber: `DRAFT INV (${wo.orderNumber})`,
+          title: wo.title,
+          clientId: wo.clientId,
+          clientName: inv.clientName,
+          status: inv.taxMode,
+          nextAction: 'Finalize Invoice',
+          amountInr: inv.totalAmount,
+          relevantDate: inv.dueDate
+        });
+        continue;
+      }
       built.push({
-        stage: wo.status === 'OPEN' ? 'ORDER_OPEN' : wo.status === 'SCHEDULED' || wo.status === 'IN_PROGRESS' ? 'SCHEDULED' : 'COMPLETED',
+        stage:
+          wo.status === 'OPEN'
+            ? wo.purchaseOrders.length > 0
+              ? 'ORDER_STATUS'
+              : 'PO_AWAITED'
+            : wo.status === 'SCHEDULED' || wo.status === 'IN_PROGRESS'
+              ? 'SCHEDULED'
+              : 'COMPLETED',
         entityType: 'WORK_ORDER',
         entityId: wo.id,
         referenceNumber: wo.orderNumber,
@@ -84,13 +145,18 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
         clientId: wo.clientId,
         clientName: wo.clientName,
         status: wo.status,
-        nextAction: inv ? 'Finalize Invoice' : wo.status === 'OPEN' ? 'Schedule Work' : wo.status === 'COMPLETED' ? 'Prepare Invoice' : 'Record Completion',
+        nextAction:
+          wo.status === 'OPEN'
+            ? 'Schedule Work'
+            : wo.status === 'COMPLETED'
+              ? 'Prepare Invoice'
+              : 'Record Completion',
         amountInr: (wo.quotationSnapshot?.totalAmount as string | undefined) ?? null,
         relevantDate: wo.dueDate ?? null
       });
     }
     setCards(built);
-    setSourceNote('Showing cached offline pipeline from local IndexedDB.');
+    setSourceNote('Showing cached offline 11-stage pipeline from local IndexedDB.');
   };
 
   const refresh = async () => {
@@ -115,11 +181,17 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
   }, [offlineMode]);
 
   const handleAction = (card: PipelineCard) => {
-    if (card.entityType === 'QUOTATION') {
+    if (card.entityType === 'LEAD') {
+      onNavigate('leads');
+    } else if (card.entityType === 'QUOTATION') {
       onNavigate('quotations');
-    } else if (card.entityType === 'INVOICE' || card.nextAction === 'Finalize Invoice' || card.nextAction === 'Prepare Invoice') {
+    } else if (
+      card.entityType === 'INVOICE' ||
+      card.nextAction === 'Finalize Invoice' ||
+      card.nextAction === 'Prepare Invoice'
+    ) {
       onNavigate('billing');
-    } else if (card.nextAction === 'Schedule Work') {
+    } else if (card.nextAction.includes('Schedule')) {
       onNavigate('schedule');
     } else {
       onNavigate('workorders');
@@ -143,10 +215,10 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
         <div>
           <h2 className="flex items-center gap-2 text-lg font-semibold text-brand-navy">
             <Columns3 className="h-5 w-5 text-brand-gold" />
-            Service Delivery Pipeline
+            11-Stage Sales &amp; Delivery Pipeline
           </h2>
           <p className="text-xs text-brand-muted">
-            Single unified lifecycle view across Quotations, Work Orders, Scheduling, Completion, and Billing.
+            End-to-end lifecycle from New Lead, Contact, Meeting, Proposal, Negotiation, Won/Lost &amp; PO to Delivery, GST/Non-GST Billing &amp; Payment.
           </p>
         </div>
         <button
@@ -173,7 +245,7 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search job ref, title, or client..."
+            placeholder="Search job ref, lead, title, or client..."
             className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-brand-gold focus:outline-none"
           />
         </div>
@@ -183,7 +255,7 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
           onChange={(e) => setStageFilter(e.target.value as 'ALL' | PipelineStage)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-brand-navy"
         >
-          <option value="ALL">All 6 Stages ({cards.length})</option>
+          <option value="ALL">All 11 Stages ({cards.length})</option>
           {STAGES.map((s) => (
             <option key={s.key} value={s.key}>
               {s.label} ({cards.filter((c) => c.stage === s.key).length})
@@ -210,7 +282,7 @@ export function PipelinePage({ onNavigate }: PipelinePageProps) {
               </div>
               <div className="space-y-2">
                 {stageCards.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-brand-muted">No jobs in this stage</p>
+                  <p className="py-5 text-center text-xs text-brand-muted">No items in this stage</p>
                 ) : (
                   stageCards.map((card) => (
                     <div

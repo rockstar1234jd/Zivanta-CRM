@@ -3,16 +3,26 @@ import type {
   AuthUser,
   ClientTimelineEvent,
   CompanySettings,
+  CompleteReportSummary,
   CompletionRecord,
+  CsvImportResult,
   DashboardSummary,
+  IntegrationConfigRecord,
+  IntegrationProvider,
   InvoiceRecord,
   JobType,
+  LeadActivityChannel,
+  LeadActivityType,
+  LeadRecord,
+  LeadSource,
+  LeadStage,
   PaymentMethod,
   PaymentRecord,
   PipelineCard,
   PurchaseOrderRecord,
   QuotationRecord,
   ScheduleRecord,
+  TaxMode,
   UserRole,
   UserSummary,
   WorkOrderRecord
@@ -243,6 +253,17 @@ export const schedulesApi = {
 };
 
 export const invoicesApi = {
+  create: (payload: {
+    workOrderId: string;
+    invoiceDate?: string;
+    dueDate?: string;
+    taxMode?: TaxMode;
+    notes?: string;
+  }) =>
+    apiRequest<InvoiceRecord>('/api/v1/invoices', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   finalize: (id: string) => apiRequest<InvoiceRecord>(`/api/v1/invoices/${id}/finalize`, { method: 'POST' }),
   voidInvoice: (id: string, version: number, reason: string) =>
     apiRequest<InvoiceRecord>(`/api/v1/invoices/${id}/void`, {
@@ -250,6 +271,139 @@ export const invoicesApi = {
       body: JSON.stringify({ version, reason })
     }),
   pdfUrl: (id: string) => `/api/v1/invoices/${id}/pdf`
+};
+
+export const leadsApi = {
+  list: (params?: { stage?: LeadStage; source?: LeadSource; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.stage) qs.set('stage', params.stage);
+    if (params?.source) qs.set('source', params.source);
+    if (params?.search) qs.set('search', params.search);
+    const s = qs.toString();
+    return apiRequest<LeadRecord[]>(`/api/v1/leads${s ? `?${s}` : ''}`);
+  },
+  get: (id: string) => apiRequest<LeadRecord>(`/api/v1/leads/${id}`),
+  create: (payload: {
+    id?: string;
+    title: string;
+    companyName?: string | null;
+    contactName: string;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    source?: LeadSource;
+    stage?: LeadStage;
+    clientId?: string | null;
+    nextFollowUpAt?: string | null;
+    estimatedValueInr?: string | null;
+    notes?: string | null;
+  }) =>
+    apiRequest<LeadRecord>('/api/v1/leads', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  update: (
+    id: string,
+    payload: {
+      version: number;
+      title?: string;
+      companyName?: string | null;
+      contactName?: string;
+      contactPhone?: string | null;
+      contactEmail?: string | null;
+      source?: LeadSource;
+      stage?: LeadStage;
+      clientId?: string | null;
+      quotationId?: string | null;
+      workOrderId?: string | null;
+      lostReason?: string | null;
+      nextFollowUpAt?: string | null;
+      estimatedValueInr?: string | null;
+      notes?: string | null;
+    }
+  ) =>
+    apiRequest<LeadRecord>(`/api/v1/leads/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  addActivity: (
+    leadId: string,
+    payload: {
+      activityType: LeadActivityType;
+      channel?: LeadActivityChannel;
+      subject: string;
+      notes?: string | null;
+      scheduledAt?: string | null;
+      meetingLocation?: string | null;
+      completedNow?: boolean;
+    }
+  ) =>
+    apiRequest<LeadRecord>(`/api/v1/leads/${leadId}/activities`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  promoteToClient: (leadId: string) =>
+    apiRequest<LeadRecord>(`/api/v1/leads/${leadId}/promote-client`, { method: 'POST' })
+};
+
+export const integrationsApi = {
+  listConfigs: () => apiRequest<IntegrationConfigRecord[]>('/api/v1/integrations/configs'),
+  updateConfig: (
+    provider: IntegrationProvider,
+    payload: { enabled: boolean; config?: Record<string, string>; rotateToken?: boolean }
+  ) =>
+    apiRequest<IntegrationConfigRecord>(`/api/v1/integrations/configs/${provider}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  exportClientsCsvUrl: () => '/api/v1/integrations/export/clients.csv',
+  importClientsCsv: async (file: File): Promise<CsvImportResult> => {
+    const csrf = await ensureCsrfToken();
+    const form = new FormData();
+    form.append('file', file);
+    const headers = new Headers();
+    if (csrf) headers.set('X-XSRF-TOKEN', csrf);
+    const res = await fetch('/api/v1/integrations/import/clients', {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include'
+    });
+    if (!res.ok) throw new ApiError(res.status, 'IMPORT_ERROR', `CSV import failed (${res.status})`);
+    return (await res.json()) as CsvImportResult;
+  },
+  importLeadsCsv: async (file: File, source?: LeadSource): Promise<CsvImportResult> => {
+    const csrf = await ensureCsrfToken();
+    const form = new FormData();
+    form.append('file', file);
+    if (source) form.append('source', source);
+    const headers = new Headers();
+    if (csrf) headers.set('X-XSRF-TOKEN', csrf);
+    const res = await fetch('/api/v1/integrations/import/leads', {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include'
+    });
+    if (!res.ok) throw new ApiError(res.status, 'IMPORT_ERROR', `Lead CSV import failed (${res.status})`);
+    return (await res.json()) as CsvImportResult;
+  }
+};
+
+export const reportsApi = {
+  complete: (from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const s = qs.toString();
+    return apiRequest<CompleteReportSummary>(`/api/v1/reports/complete${s ? `?${s}` : ''}`);
+  },
+  completeCsvUrl: (from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const s = qs.toString();
+    return `/api/v1/reports/complete.csv${s ? `?${s}` : ''}`;
+  }
 };
 
 export const paymentsApi = {

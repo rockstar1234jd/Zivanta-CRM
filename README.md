@@ -3,8 +3,8 @@
 Offline-first modular monolith for precision instrument calibration and supply operations (*Accuracy Builds Trust*).
 
 ## Architecture
-- **Backend (`backend/`):** Java 21 LTS (`--release 21`), Spring Boot 3.5.6, Spring Web MVC, Spring Security (cookie sessions + CSRF), Spring Data JPA, Flyway (`V1`–`V4`), PostgreSQL 16.8, OpenPDF 2.0.3 (`NotoSans` `₹` glyph).
-- **Frontend (`frontend/`):** React 18, TypeScript (strict), Vite 6, Tailwind CSS, `decimal.js`, `jsPDF`, Dexie.js (IndexedDB v4), Workbox PWA (`vite-plugin-pwa`).
+- **Backend (`backend/`):** Java 21 LTS (`--release 21`), Spring Boot 3.5.6, Spring Web MVC, Spring Security (cookie sessions + CSRF), Spring Data JPA, Flyway (`V1`–`V5`), PostgreSQL 16.8, OpenPDF 2.0.3 (`NotoSans` `₹` glyph).
+- **Frontend (`frontend/`):** React 18, TypeScript (strict), Vite 6, Tailwind CSS, `decimal.js`, `jsPDF`, Dexie.js (IndexedDB v5), Workbox PWA (`vite-plugin-pwa`).
 - **Operations & CI (`infrastructure/`, `scripts/`, `.github/`):** Multi-stage backend `Dockerfile`, Nginx reverse proxy with CSP & SW cache headers, GitHub Actions CI, and SHA-256 verified PostgreSQL + attachments backup/restore scripts.
 - **Documentation (`docs/`):**
   - [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)

@@ -58,12 +58,17 @@ export async function generateDraftInvoicePdf(params: {
   doc.setTextColor(181, 138, 56);
   doc.text('ZIVANTA', 40, 46);
 
+  const isNonGst = invoice.taxMode === 'NON_GST';
   doc.setFontSize(8.5);
   doc.setTextColor(16, 28, 44);
   doc.text('TECHNICAL SOLUTION AND SERVICES', 40, 60);
   doc.setFont(fontFamily, 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text('PROPOSED TAX INVOICE (NON-E-INVOICE SYSTEM BILL)', 40, 73);
+  doc.text(
+    isNonGst ? 'NON-GST INVOICE / BILL OF SUPPLY' : 'PROPOSED TAX INVOICE (NON-E-INVOICE SYSTEM BILL)',
+    40,
+    73
+  );
 
   doc.setFont(fontFamily, 'bold');
   doc.setTextColor(16, 28, 44);
@@ -97,7 +102,7 @@ export async function generateDraftInvoicePdf(params: {
   doc.rect(310, 96, 245, 20, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont(fontFamily, 'bold');
-  doc.text('PROPOSED TAX INVOICE', 318, 109);
+  doc.text(isNonGst ? 'NON-GST BILL OF SUPPLY' : 'PROPOSED TAX INVOICE', 318, 109);
 
   doc.setTextColor(16, 28, 44);
   doc.setFontSize(8);
@@ -130,6 +135,13 @@ export async function generateDraftInvoicePdf(params: {
   doc.text(`Subtotal: ${currencyPrefix}${invoice.subtotalAmount}`, 555, afterY + 24, { align: 'right' });
   if (invoice.taxMode === 'INTER_STATE') {
     doc.text(`IGST: ${currencyPrefix}${invoice.igstAmount}`, 555, afterY + 38, { align: 'right' });
+  } else if (invoice.taxMode === 'NON_GST' || invoice.taxMode === 'EXEMPT') {
+    doc.text(
+      `${invoice.taxMode === 'NON_GST' ? 'Tax (Non-GST)' : 'Tax (Exempt)'}: ${currencyPrefix}0.00`,
+      555,
+      afterY + 38,
+      { align: 'right' }
+    );
   } else {
     doc.text(`CGST: ${currencyPrefix}${invoice.cgstAmount}`, 555, afterY + 38, { align: 'right' });
     doc.text(`SGST: ${currencyPrefix}${invoice.sgstAmount}`, 555, afterY + 52, { align: 'right' });

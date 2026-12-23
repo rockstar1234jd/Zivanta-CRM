@@ -53,6 +53,7 @@ export function BillingPage() {
   const [allocInvId, setAllocInvId] = useState('');
   const [allocAmount, setAllocAmount] = useState('');
 
+  const [draftMode, setDraftMode] = useState<'AUTO_GST' | 'NON_GST'>('AUTO_GST');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,7 +89,8 @@ export function BillingPage() {
     const today = new Date().toISOString().slice(0, 10);
     const due = new Date(Date.now() + 15 * 86400_000).toISOString().slice(0, 10);
     const snap = wo.quotationSnapshot ?? {};
-    const taxMode = (snap.taxMode as 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT' | undefined) ?? 'INTRA_STATE';
+    const snapTaxMode = (snap.taxMode as 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT' | 'NON_GST' | undefined) ?? 'INTRA_STATE';
+    const taxMode = draftMode === 'NON_GST' ? 'NON_GST' : snapTaxMode;
     const created = await createInvoiceDraftOffline(
       db,
       user.companyId,
@@ -274,6 +276,15 @@ export function BillingPage() {
           {eligibleWosForDraft.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-gold/40 bg-white p-3 text-xs">
               <span className="font-semibold text-brand-navy">Ready to Draft Invoice:</span>
+              <select
+                aria-label="Invoice billing type"
+                value={draftMode}
+                onChange={(e) => setDraftMode(e.target.value as 'AUTO_GST' | 'NON_GST')}
+                className="rounded border border-slate-300 bg-brand-ivory px-2 py-1 text-xs font-medium text-brand-navy"
+              >
+                <option value="AUTO_GST">GST Invoice</option>
+                <option value="NON_GST">Non-GST Bill of Supply (0%)</option>
+              </select>
               {eligibleWosForDraft.map((wo) => (
                 <button
                   key={wo.id}
@@ -333,7 +344,7 @@ export function BillingPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
                     <div>
                       <div className="text-xs font-bold text-brand-gold">
-                        {selectedInv.invoiceNumber ?? 'DRAFT'} · {selectedInv.status}
+                        {selectedInv.invoiceNumber ?? 'DRAFT'} · {selectedInv.status} · {selectedInv.taxMode}
                       </div>
                       <h3 className="text-base font-semibold text-brand-navy">{selectedInv.clientName}</h3>
                       <div className="text-xs text-brand-muted">

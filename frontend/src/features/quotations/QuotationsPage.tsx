@@ -393,6 +393,7 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
                 <option value="INTRA_STATE">Intra-State (CGST + SGST)</option>
                 <option value="INTER_STATE">Inter-State (IGST)</option>
                 <option value="EXEMPT">Exempt / Zero GST</option>
+                <option value="NON_GST">Non-GST Bill of Supply</option>
               </select>
             </label>
 

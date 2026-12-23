@@ -3,8 +3,10 @@ import { ZivantaTenantDb } from '../../src/offline/db';
 import {
   createCompletionOffline,
   createInvoiceDraftOffline,
+  createLeadOffline,
   createScheduleOffline,
   recordPaymentOffline,
+  updateLeadOffline,
   updateScheduleOffline
 } from '../../src/offline/operationsRepo';
 import type { WorkOrderRecord } from '../../src/types/models';
@@ -123,6 +125,50 @@ describe('operationsRepo offline workflows', () => {
 
     const payOps = await db.outbox.filter((o) => o.entityType === 'PAYMENT').toArray();
     expect(payOps).toHaveLength(2);
+    db.close();
+  });
+
+  it('supports NON_GST zero-tax drafts and offline lead creation/stage updates', async () => {
+    const db = new ZivantaTenantDb('comp-lead', 'user-lead');
+    const nonGstInv = await createInvoiceDraftOffline(db, 'comp-lead', sampleWo, {
+      invoiceDate: '2026-12-23',
+      dueDate: '2026-12-30',
+      taxMode: 'NON_GST',
+      siteVisitTaxable: true,
+      discountAmount: '0.00',
+      siteVisitCharges: '200.00',
+      items: [
+        {
+          description: 'Inspection Service',
+          qty: '2',
+          unit: 'NOS',
+          unitRate: '500.00',
+          gstRate: '18'
+        }
+      ]
+    });
+    expect(nonGstInv.taxMode).toBe('NON_GST');
+    expect(nonGstInv.cgstAmount).toBe('0.00');
+    expect(nonGstInv.sgstAmount).toBe('0.00');
+    expect(nonGstInv.totalAmount).toBe('1200.00');
+
+    const lead = await createLeadOffline(db, 'comp-lead', {
+      title: 'JustDial Calibration Lead',
+      contactName: 'Deepak',
+      source: 'JUSTDIAL',
+      estimatedValueInr: '5000.00'
+    });
+    expect(lead.stage).toBe('NEW_LEAD');
+
+    const updatedLead = await updateLeadOffline(db, lead, {
+      stage: 'CLOSED_LOST',
+      lostReason: 'Budget frozen'
+    });
+    expect(updatedLead.stage).toBe('CLOSED_LOST');
+
+    const leadOps = await db.outbox.filter((o) => o.entityType === 'LEAD').toArray();
+    expect(leadOps).toHaveLength(1);
+    expect(leadOps[0].payload.lostReason).toBe('Budget frozen');
     db.close();
   });
 });

@@ -3,5 +3,6 @@ package com.zivanta.crm.quotation;
 public enum TaxMode {
     INTRA_STATE,
     INTER_STATE,
-    EXEMPT
+    EXEMPT,
+    NON_GST
 }

@@ -22,7 +22,7 @@ export type QuotationStatus =
   | 'EXPIRED'
   | 'SUPERSEDED'
   | 'CONVERTED';
-export type TaxMode = 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT';
+export type TaxMode = 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT' | 'NON_GST';
 
 export interface ContactRecord {
   id: string;
@@ -180,6 +180,7 @@ export interface QuotationRecord {
 export type OutboxState = 'PENDING' | 'SYNCING' | 'FAILED' | 'CONFLICT';
 export type SyncAction = 'CREATE' | 'UPDATE' | 'ARCHIVE' | 'RESOLVE_CONFLICT';
 export type SyncEntityType =
+  | 'LEAD'
   | 'CLIENT'
   | 'QUOTATION'
   | 'WORK_ORDER'
@@ -187,6 +188,130 @@ export type SyncEntityType =
   | 'COMPLETION'
   | 'INVOICE'
   | 'PAYMENT';
+
+export type LeadSource =
+  | 'DIRECT'
+  | 'EXISTING_CLIENT'
+  | 'JUSTDIAL'
+  | 'INDIAMART'
+  | 'META_ADS'
+  | 'GOOGLE_ADS'
+  | 'WHATSAPP'
+  | 'EMAIL'
+  | 'REFERRAL'
+  | 'OTHER';
+
+export type LeadStage =
+  | 'NEW_LEAD'
+  | 'CONTACTED'
+  | 'MEETING_SCHEDULED'
+  | 'QUOTATION_SENT'
+  | 'NEGOTIATION'
+  | 'CLOSED_WON'
+  | 'CLOSED_LOST'
+  | 'PO_AWAITED';
+
+export type LeadActivityType = 'CALL' | 'EMAIL' | 'WHATSAPP' | 'MEETING' | 'FOLLOW_UP' | 'NOTE';
+export type LeadActivityChannel = 'DIRECT' | 'WHATSAPP' | 'GMAIL' | 'PHONE' | 'IN_PERSON' | 'SYSTEM';
+
+export interface LeadActivityRecord {
+  id: string;
+  leadId: string;
+  activityType: LeadActivityType;
+  channel: LeadActivityChannel;
+  subject: string;
+  notes?: string | null;
+  scheduledAt?: string | null;
+  meetingLocation?: string | null;
+  completedAt?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface LeadRecord {
+  id: string;
+  companyId: string;
+  leadNumber: string;
+  title: string;
+  companyName?: string | null;
+  contactName: string;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  source: LeadSource;
+  stage: LeadStage;
+  clientId?: string | null;
+  clientName?: string | null;
+  quotationId?: string | null;
+  workOrderId?: string | null;
+  lostReason?: string | null;
+  nextFollowUpAt?: string | null;
+  estimatedValueInr?: string | null;
+  notes?: string | null;
+  ownerUserId?: string | null;
+  externalRef?: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  activities: LeadActivityRecord[];
+  syncState: RecordSyncState;
+}
+
+export type IntegrationProvider =
+  | 'WHATSAPP'
+  | 'GMAIL'
+  | 'JUSTDIAL'
+  | 'INDIAMART'
+  | 'META_ADS'
+  | 'GOOGLE_ADS';
+
+export interface IntegrationConfigRecord {
+  id: string;
+  provider: IntegrationProvider;
+  enabled: boolean;
+  webhookUrl: string;
+  webhookToken: string;
+  config: Record<string, string>;
+  lastReceivedAt?: string | null;
+  eventsReceived: number;
+  updatedAt: string;
+}
+
+export interface CsvImportResult {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export interface CompleteReportRow {
+  leadNumber?: string | null;
+  leadSource?: string | null;
+  leadStage?: string | null;
+  clientName: string;
+  quoteNumber?: string | null;
+  quoteStatus?: string | null;
+  workOrderNumber?: string | null;
+  workOrderStatus?: string | null;
+  scheduleCount: number;
+  invoiceNumber?: string | null;
+  taxMode?: string | null;
+  invoiceTotalInr: string;
+  paidAmountInr: string;
+  balanceDueInr: string;
+  paymentStatus?: string | null;
+  updatedAt: string;
+}
+
+export interface CompleteReportSummary {
+  totalLeads: number;
+  closedWonLeads: number;
+  closedLostLeads: number;
+  totalQuotations: number;
+  totalWorkOrders: number;
+  totalInvoicesGst: number;
+  totalInvoicesNonGst: number;
+  rows: CompleteReportRow[];
+}
 
 export type WorkOrderStatus =
   | 'OPEN'
@@ -244,16 +369,21 @@ export interface WorkOrderRecord {
 }
 
 export type PipelineStage =
-  | 'QUOTATION_DRAFT'
+  | 'NEW_LEAD'
+  | 'CONTACTED'
+  | 'MEETING_SCHEDULED'
   | 'QUOTATION_SENT'
-  | 'ORDER_OPEN'
+  | 'NEGOTIATION'
+  | 'ORDER_STATUS'
+  | 'PO_AWAITED'
   | 'SCHEDULED'
   | 'COMPLETED'
-  | 'BILLED';
+  | 'BILLING'
+  | 'PAYMENT_STATUS';
 
 export interface PipelineCard {
   stage: PipelineStage;
-  entityType: 'QUOTATION' | 'WORK_ORDER' | 'INVOICE';
+  entityType: 'LEAD' | 'QUOTATION' | 'WORK_ORDER' | 'INVOICE';
   entityId: string;
   referenceNumber: string;
   title: string;
@@ -454,6 +584,7 @@ export interface OutboxOperation {
 }
 
 export type SyncEntityPayload =
+  | LeadRecord
   | ClientRecord
   | QuotationRecord
   | WorkOrderRecord

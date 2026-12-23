@@ -82,7 +82,8 @@ test('Sprint 1 Offline Sync Spike: offline create, reload, retry idempotency, tw
   await expect(laptop.getByTestId(`client-card-${uniqueName}`)).toBeVisible({ timeout: 15_000 });
   await expect(laptop.getByTestId(`client-card-${uniqueName}`)).toHaveCount(1);
 
-  // 5. Conflict simulation: Laptop updates online (v0 -> v1), Phone edits stale v0 offline then syncs
+  // 5. Conflict simulation: Phone goes offline on v0, Laptop updates online (v0 -> v1), Phone edits stale v0 offline then syncs
+  await phoneCtx.setOffline(true);
   await laptop.getByTestId(`edit-client-${uniqueName}`).click();
   await laptop.getByTestId('client-name-input').fill(`${uniqueName} (Laptop v1)`);
   await laptop.getByTestId('save-client-btn').click();
@@ -90,8 +91,7 @@ test('Sprint 1 Offline Sync Spike: offline create, reload, retry idempotency, tw
     timeout: 15_000
   });
 
-  // Phone has not pulled v1 yet -> goes offline and edits its stale v0 copy
-  await phoneCtx.setOffline(true);
+  // Phone has not pulled v1 yet -> edits its stale v0 copy offline
   await phone.getByTestId('mobile-nav-clients').click();
   await phone.getByTestId(`edit-client-${uniqueName}`).click();
   await phone.getByTestId('client-name-input').fill(`${uniqueName} (Phone Stale)`);

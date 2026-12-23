@@ -62,7 +62,7 @@ export function calculateQuotationTotals(params: {
     const qty = new Decimal(item.qty || '0').toDecimalPlaces(3, rm);
     const rate = round2(new Decimal(item.unitRate || '0'));
     const rawGst = round2(new Decimal(item.gstRate || '0'));
-    const effectiveGst = params.taxMode === 'EXEMPT' ? new Decimal(0) : rawGst;
+    const effectiveGst = params.taxMode === 'EXEMPT' || params.taxMode === 'NON_GST' ? new Decimal(0) : rawGst;
 
     const lineAmount = round2(qty.mul(rate));
     const lineTax = round2(lineAmount.mul(effectiveGst).div(HUNDRED));
@@ -97,7 +97,7 @@ export function calculateQuotationTotals(params: {
   }
 
   let siteVisitTax = new Decimal(0);
-  if (params.siteVisitTaxable && params.taxMode !== 'EXEMPT' && siteVisit.gt(0)) {
+  if (params.siteVisitTaxable && params.taxMode !== 'EXEMPT' && params.taxMode !== 'NON_GST' && siteVisit.gt(0)) {
     siteVisitTax = round2(siteVisit.mul(new Decimal(18)).div(HUNDRED));
   }
 

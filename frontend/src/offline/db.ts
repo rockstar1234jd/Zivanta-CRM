@@ -6,6 +6,7 @@ import type {
   CompletionRecord,
   ConflictRecord,
   InvoiceRecord,
+  LeadRecord,
   OutboxOperation,
   PaymentRecord,
   QueuedAttachmentRecord,
@@ -35,6 +36,7 @@ class MetaDatabase extends Dexie {
 export const metaDb = new MetaDatabase();
 
 export class ZivantaTenantDb extends Dexie {
+  leads!: Table<LeadRecord, string>;
   clients!: Table<ClientRecord, string>;
   quotations!: Table<QuotationRecord, string>;
   workOrders!: Table<WorkOrderRecord, string>;
@@ -72,6 +74,21 @@ export class ZivantaTenantDb extends Dexie {
       companySettings: 'companyId'
     });
     this.version(4).stores({
+      clients: 'id, status, name, syncState, updatedAt',
+      quotations: 'id, clientId, status, quoteDate, quoteNumber, syncState, updatedAt',
+      workOrders: 'id, clientId, quotationId, status, orderNumber, syncState, updatedAt',
+      schedules: 'id, workOrderId, status, plannedStart, syncState, updatedAt',
+      completions: 'id, workOrderId, completionDate, syncState, createdAt',
+      invoices: 'id, workOrderId, clientId, status, invoiceNumber, dueDate, syncState, updatedAt',
+      payments: 'id, clientId, workOrderId, status, paymentDate, syncState, updatedAt',
+      attachmentsQueue: 'id, entityType, entityId, state, createdAt',
+      outbox: 'operationId, entityType, entityId, state, createdAt',
+      conflicts: 'id, operationId, entityId',
+      syncMeta: 'key',
+      companySettings: 'companyId'
+    });
+    this.version(5).stores({
+      leads: 'id, stage, source, leadNumber, clientId, syncState, updatedAt',
       clients: 'id, status, name, syncState, updatedAt',
       quotations: 'id, clientId, status, quoteDate, quoteNumber, syncState, updatedAt',
       workOrders: 'id, clientId, quotationId, status, orderNumber, syncState, updatedAt',

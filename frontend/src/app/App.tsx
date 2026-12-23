@@ -4,8 +4,11 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { BillingPage } from '../features/billing/BillingPage';
 import { ClientsPage } from '../features/clients/ClientsPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { IntegrationsPage } from '../features/integrations/IntegrationsPage';
+import { LeadsPage } from '../features/leads/LeadsPage';
 import { PipelinePage } from '../features/pipeline/PipelinePage';
 import { QuotationsPage } from '../features/quotations/QuotationsPage';
+import { ReportsPage } from '../features/reports/ReportsPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { SyncCentrePage } from '../features/sync/SyncCentrePage';
@@ -46,6 +49,7 @@ function AppContent() {
       {tab === 'dashboard' && (
         <DashboardPage onNavigate={setTab} onQuickCreateClient={triggerQuickCreateClient} />
       )}
+      {tab === 'leads' && <LeadsPage onNavigate={setTab} />}
       {tab === 'pipeline' && <PipelinePage onNavigate={setTab} />}
       {tab === 'clients' && (
         <ClientsPage
@@ -60,6 +64,8 @@ function AppContent() {
       {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
       {tab === 'schedule' && <SchedulePage />}
       {tab === 'billing' && <BillingPage />}
+      {tab === 'reports' && <ReportsPage />}
+      {tab === 'integrations' && <IntegrationsPage />}
       {tab === 'sync' && <SyncCentrePage />}
       {tab === 'settings' && <SettingsPage />}
     </AppShell>

@@ -26,15 +26,15 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-        if (StringUtils.hasText(environment.getProperty("SPRING_DATASOURCE_URL"))
-                || StringUtils.hasText(environment.getProperty("POSTGRES_HOST"))) {
+        if (StringUtils.hasText(environment.getProperty("SPRING_DATASOURCE_URL"))) {
             return;
         }
 
         String rawUrl = firstNonBlank(
+                environment.getProperty("DATABASE_URL_UNPOOLED"),
+                environment.getProperty("POSTGRES_URL_NON_POOLING"),
                 environment.getProperty("DATABASE_URL"),
-                environment.getProperty("POSTGRES_URL"),
-                environment.getProperty("POSTGRES_URL_NON_POOLING")
+                environment.getProperty("POSTGRES_URL")
         );
         if (!StringUtils.hasText(rawUrl)) {
             return;

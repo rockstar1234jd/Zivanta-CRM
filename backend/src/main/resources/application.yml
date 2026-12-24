@@ -1,5 +1,6 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
+  forward-headers-strategy: framework
   servlet:
     session:
       timeout: 8h
@@ -29,6 +30,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  session:
+    timeout: 8h
+    jdbc:
+      initialize-schema: never
   servlet:
     multipart:
       max-file-size: 15MB

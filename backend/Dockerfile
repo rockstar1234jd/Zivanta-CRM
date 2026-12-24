@@ -16,14 +16,13 @@ RUN addgroup -S zivanta && adduser -S zivanta -G zivanta \
 
 COPY --from=build /app/target/zivanta-crm-*.jar /app/app.jar
 
-ENV SERVER_PORT=8080 \
-    ZIVANTA_STORAGE_PATH=/var/zivanta/storage \
+ENV ZIVANTA_STORAGE_PATH=/var/zivanta/storage \
     JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 
 EXPOSE 8080
 USER zivanta
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"' || exit 1
+  CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-8080}/actuator/health" | grep -q "\"status\":\"UP\""' || exit 1
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

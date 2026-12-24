@@ -28,6 +28,12 @@ import type {
   WorkOrderRecord
 } from '../types/models';
 
+const API_BASE = ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -48,7 +54,7 @@ function readCookie(name: string): string | null {
 async function ensureCsrfToken(): Promise<string | null> {
   let token = readCookie('XSRF-TOKEN');
   if (!token) {
-    await fetch('/api/v1/auth/csrf', { credentials: 'include' });
+    await fetch(apiUrl('/api/v1/auth/csrf'), { credentials: 'include' });
     token = readCookie('XSRF-TOKEN');
   }
   return token;
@@ -71,7 +77,7 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...options,
     method,
     headers,
@@ -174,7 +180,7 @@ export const quotationsApi = {
       method: 'POST',
       body: JSON.stringify(payload ?? {})
     }),
-  pdfUrl: (id: string) => `/api/v1/quotations/${id}/pdf`
+  pdfUrl: (id: string) => apiUrl(`/api/v1/quotations/${id}/pdf`)
 };
 
 export const workOrdersApi = {
@@ -222,7 +228,7 @@ export const attachmentsApi = {
     const headers = new Headers();
     if (csrf) headers.set('X-XSRF-TOKEN', csrf);
 
-    const res = await fetch('/api/v1/attachments', {
+    const res = await fetch(apiUrl('/api/v1/attachments'), {
       method: 'POST',
       headers,
       body: form,
@@ -242,7 +248,7 @@ export const attachmentsApi = {
     }
     return (await res.json()) as AttachmentRecord;
   },
-  downloadUrl: (id: string) => `/api/v1/attachments/${id}`
+  downloadUrl: (id: string) => apiUrl(`/api/v1/attachments/${id}`)
 };
 
 export const schedulesApi = {
@@ -270,7 +276,7 @@ export const invoicesApi = {
       method: 'POST',
       body: JSON.stringify({ version, reason })
     }),
-  pdfUrl: (id: string) => `/api/v1/invoices/${id}/pdf`
+  pdfUrl: (id: string) => apiUrl(`/api/v1/invoices/${id}/pdf`)
 };
 
 export const leadsApi = {
@@ -355,14 +361,14 @@ export const integrationsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload)
     }),
-  exportClientsCsvUrl: () => '/api/v1/integrations/export/clients.csv',
+  exportClientsCsvUrl: () => apiUrl('/api/v1/integrations/export/clients.csv'),
   importClientsCsv: async (file: File): Promise<CsvImportResult> => {
     const csrf = await ensureCsrfToken();
     const form = new FormData();
     form.append('file', file);
     const headers = new Headers();
     if (csrf) headers.set('X-XSRF-TOKEN', csrf);
-    const res = await fetch('/api/v1/integrations/import/clients', {
+    const res = await fetch(apiUrl('/api/v1/integrations/import/clients'), {
       method: 'POST',
       headers,
       body: form,
@@ -378,7 +384,7 @@ export const integrationsApi = {
     if (source) form.append('source', source);
     const headers = new Headers();
     if (csrf) headers.set('X-XSRF-TOKEN', csrf);
-    const res = await fetch('/api/v1/integrations/import/leads', {
+    const res = await fetch(apiUrl('/api/v1/integrations/import/leads'), {
       method: 'POST',
       headers,
       body: form,
@@ -402,7 +408,7 @@ export const reportsApi = {
     if (from) qs.set('from', from);
     if (to) qs.set('to', to);
     const s = qs.toString();
-    return `/api/v1/reports/complete.csv${s ? `?${s}` : ''}`;
+    return apiUrl(`/api/v1/reports/complete.csv${s ? `?${s}` : ''}`);
   }
 };
 

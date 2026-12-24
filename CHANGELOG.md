@@ -2,6 +2,11 @@
 
 All notable changes in **Zivanta CRM & Service Operations Management** are documented here.
 
+## [0.11.0] — Vercel Services & Cloud PostgreSQL Readiness (`V6`)
+### Added
+- **Vercel Services Routing (`vercel.json`):** Configured `frontend` (`vite` SPA with deep-link `/index.html` fallback & PWA cache headers) and `backend` (`container` runtime via `backend/Dockerfile`), routing `/api/(.*)` and `/actuator/(.*)` to `backend` to eliminate `/api/*` `404` errors on Vercel.
+- **Cloud Database & Session Support (`V6__spring_session.sql`):** Added `DatabaseUrlEnvironmentPostProcessor` to parse `DATABASE_URL` / `POSTGRES_URL` (`postgresql://...` / `postgres://...`), `server.port: ${PORT:${SERVER_PORT:8080}}` + `forward-headers-strategy: framework`, and `spring-session-jdbc` for persistent `ZIVANTA_SESSION` storage in PostgreSQL.
+
 ## [0.10.0] — 11-Stage Sales & Delivery CRM, Integrations, NON-GST & Complete Report (`V5`)
 ### Added
 - **Leads, Follow-ups & Meetings (`V5__leads_integrations_nongst.sql`):** Enquiry tracking from `DIRECT`, `EXISTING_CLIENT`, `JUSTDIAL`, `INDIAMART`, `META_ADS`, `GOOGLE_ADS`, `WHATSAPP`, `EMAIL`, and `REFERRAL` (`ZTSS/LD/{FY}/{seq}`), meeting scheduler, WhatsApp (`wa.me`) & Gmail (`mailto:`) quick outreach with automatic logging, mandatory `lostReason` for `CLOSED_LOST`, pessimistic write locking on concurrent lead activity/promotion, and 1-click Promote to Client.

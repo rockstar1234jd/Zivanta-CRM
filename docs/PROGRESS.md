@@ -15,11 +15,13 @@
 | **Sprint 8** | **Done** | Full 9-tab responsive UI, WCAG 2.2 AA contrast verified via `@axe-core/playwright` (`#475569` muted token on ivory/white), smart payment form defaults, full 6-stage Playwright + Vitest suite. |
 | **Sprint 9** | **Done** | Multi-stage `backend/Dockerfile`, `infrastructure/nginx/nginx.conf`, `.github/workflows/ci.yml`, `scripts/backup.{ps1,sh}` & `scripts/restore.{ps1,sh}` verified via isolated Postgres 16.8 drill, plus `API.md`, `USER_MANUAL.md`, `DEPLOYMENT.md`, and `CHANGELOG.md`. |
 | **V5 Expansion** | **Done** | Flyway `V5` (`leads`, `lead_activities`, `integration_configs`, `LEAD` sequences, `NON_GST` tax mode); 11-stage Sales & Delivery Pipeline; `LeadsPage` (meetings, WhatsApp/Gmail quick-send, mandatory `CLOSED_LOST` reason, Promote to Client); webhook receivers (`WHATSAPP`, `GMAIL`, `JUSTDIAL`, `INDIAMART`, `META_ADS`, `GOOGLE_ADS`); Customer DB & Leads CSV import/export; `NON-GST BILL OF SUPPLY` PDF; Complete Lifecycle Report JSON/CSV; Dexie v5 offline `LEAD` sync. |
+| **V6 / Vercel Ready** | **Done** | Root `vercel.json` (Vercel Services routing `/api/*` and `/actuator/*` to the Spring Boot `backend/` container and `/*` to `frontend/`); `DatabaseUrlEnvironmentPostProcessor` for `DATABASE_URL` / `POSTGRES_URL`; `V6__spring_session.sql` + `spring-session-jdbc` session persistence; `${PORT:${SERVER_PORT:8080}}` & forwarded-header support; verified `docker build ./backend`. |
 
 ---
 
 ## Final Verified Test & Drill Results (After Final Code Edits)
-- **Backend Unit & Testcontainers PostgreSQL (`.\mvnw.cmd test`):** `11 passed, 0 failed, 0 skipped` (`MonetaryCalculatorTest` 2, `QuotationIntegrationTest` 2, `ClientAndRbacIntegrationTest` 1, `SyncSpikeIntegrationTest` 3, `WorkOrderScheduleCompletionIntegrationTest` 1, `BillingAndPaymentIntegrationTest` 1, `LeadIntegrationReportAndNonGstTest` 1).
+- **Backend Unit & Testcontainers PostgreSQL (`.\mvnw.cmd test`):** `14 passed, 0 failed, 0 skipped` (`MonetaryCalculatorTest` 2, `DatabaseUrlEnvironmentPostProcessorTest` 2, `QuotationIntegrationTest` 2, `ClientAndRbacIntegrationTest` 1, `SyncSpikeIntegrationTest` 3, `WorkOrderScheduleCompletionIntegrationTest` 1, `BillingAndPaymentIntegrationTest` 1, `LeadIntegrationReportAndNonGstTest` 1, `SpringSessionPersistenceTest` 1).
+- **Backend Container Build (`docker build ./backend`):** Succeeded (`eclipse-temurin:21-jdk-alpine` build + `eclipse-temurin:21-jre-alpine` runtime).
 - **Frontend Checks (`npm run lint && npm test && npm run build`):**
   - `tsc --noEmit` passed (`0` errors).
   - `vitest run`: `4 test files passed, 8 passed, 0 failed` (`validation.test.ts` 2, `clientRepo.test.ts` 1, `operationsRepo.test.ts` 3, `quotationCalc.test.ts` 2).

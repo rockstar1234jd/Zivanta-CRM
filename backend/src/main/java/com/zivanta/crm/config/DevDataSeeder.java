@@ -13,6 +13,7 @@ import com.zivanta.crm.security.RoleEntity;
 import com.zivanta.crm.security.RoleRepository;
 import com.zivanta.crm.security.UserEntity;
 import com.zivanta.crm.security.UserRepository;
+import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,8 +22,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -33,6 +36,7 @@ public class DevDataSeeder implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(DevDataSeeder.class);
     public static final UUID DEMO_COMPANY_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final UUID DEMO_ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000010");
+    private static final long SEED_ADVISORY_LOCK_KEY = 84729103L;
 
     private final CompanyRepository companyRepository;
     private final CompanySettingsRepository settingsRepository;
@@ -41,6 +45,7 @@ public class DevDataSeeder implements CommandLineRunner {
     private final ClientRepository clientRepository;
     private final ClientService clientService;
     private final PasswordEncoder passwordEncoder;
+    private final EntityManager entityManager;
 
     @Value("${zivanta.seed.admin-email:admin@zivanta.com}")
     private String adminEmail;
@@ -55,7 +60,8 @@ public class DevDataSeeder implements CommandLineRunner {
             UserRepository userRepository,
             ClientRepository clientRepository,
             ClientService clientService,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            EntityManager entityManager) {
         this.companyRepository = companyRepository;
         this.settingsRepository = settingsRepository;
         this.roleRepository = roleRepository;
@@ -63,11 +69,20 @@ public class DevDataSeeder implements CommandLineRunner {
         this.clientRepository = clientRepository;
         this.clientService = clientService;
         this.passwordEncoder = passwordEncoder;
+        this.entityManager = entityManager;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
+        // Serialize concurrent serverless cold-start boots so parallel containers do not collide on seed inserts
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:lockKey)")
+                .setParameter("lockKey", SEED_ADVISORY_LOCK_KEY)
+                .getSingleResult();
+
+        String resolvedEmail = StringUtils.hasText(adminEmail) ? adminEmail.trim() : "admin@zivanta.com";
+        String resolvedPassword = StringUtils.hasText(adminPassword) ? adminPassword : "admin@123";
+
         if (companyRepository.findById(DEMO_COMPANY_ID).isEmpty()) {
             CompanyEntity company = new CompanyEntity();
             company.setId(DEMO_COMPANY_ID);
@@ -85,26 +100,36 @@ public class DevDataSeeder implements CommandLineRunner {
             settingsRepository.save(settings);
         }
 
-        if (userRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
+        Optional<UserEntity> existingById = userRepository.findById(DEMO_ADMIN_ID);
+        if (existingById.isPresent()) {
+            UserEntity admin = existingById.get();
+            if (!StringUtils.hasText(admin.getEmail())) {
+                admin.setEmail(resolvedEmail);
+                admin.setPasswordHash(passwordEncoder.encode(resolvedPassword));
+                admin.setActive(true);
+                userRepository.save(admin);
+                log.info("Repaired seeded admin user email: {}", resolvedEmail);
+            }
+        } else if (userRepository.findByEmailIgnoreCase(resolvedEmail).isEmpty()) {
             RoleEntity adminRole = roleRepository.findByCode("ADMIN").orElseThrow();
             UserEntity admin = new UserEntity();
             admin.setId(DEMO_ADMIN_ID);
             admin.setCompanyId(DEMO_COMPANY_ID);
-            admin.setEmail(adminEmail);
+            admin.setEmail(resolvedEmail);
             admin.setFullName("Demo Administrator");
-            admin.setPasswordHash(passwordEncoder.encode(adminPassword));
+            admin.setPasswordHash(passwordEncoder.encode(resolvedPassword));
             admin.setActive(true);
             admin.setRoles(Set.of(adminRole));
             userRepository.save(admin);
-            log.info("Seeded dev demo admin user: {}", adminEmail);
+            log.info("Seeded dev demo admin user: {}", resolvedEmail);
         }
 
         seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000011", "sales@zivanta-demo.local", "Demo Sales Executive",
-                "SALES");
+                "SALES", resolvedPassword);
         seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000012", "ops@zivanta-demo.local",
-                "Demo Operations Engineer", "OPERATIONS");
+                "Demo Operations Engineer", "OPERATIONS", resolvedPassword);
         seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000013", "accounts@zivanta-demo.local",
-                "Demo Accounts Officer", "ACCOUNTS");
+                "Demo Accounts Officer", "ACCOUNTS", resolvedPassword);
 
         if (clientRepository.count() == 0) {
             seedClient("Apex Precision Engineering Pvt. Ltd.", "07", "29ABCDE1234F1Z5",
@@ -119,15 +144,16 @@ public class DevDataSeeder implements CommandLineRunner {
         }
     }
 
-    private void seedRoleUserIfAbsent(String uuidStr, String email, String fullName, String roleCode) {
-        if (userRepository.findByEmailIgnoreCase(email).isEmpty()) {
+    private void seedRoleUserIfAbsent(String uuidStr, String email, String fullName, String roleCode, String rawPassword) {
+        UUID id = UUID.fromString(uuidStr);
+        if (userRepository.findById(id).isEmpty() && userRepository.findByEmailIgnoreCase(email).isEmpty()) {
             RoleEntity role = roleRepository.findByCode(roleCode).orElseThrow();
             UserEntity u = new UserEntity();
-            u.setId(UUID.fromString(uuidStr));
+            u.setId(id);
             u.setCompanyId(DEMO_COMPANY_ID);
             u.setEmail(email);
             u.setFullName(fullName);
-            u.setPasswordHash(passwordEncoder.encode(adminPassword));
+            u.setPasswordHash(passwordEncoder.encode(rawPassword));
             u.setActive(true);
             u.setRoles(Set.of(role));
             userRepository.save(u);

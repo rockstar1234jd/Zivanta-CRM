@@ -68,5 +68,5 @@ zivanta:
     allowed-origins: ${ZIVANTA_CORS_ALLOWED_ORIGINS:}
   seed:
     demo: false
-    admin-email: ${ZIVANTA_DEMO_ADMIN_EMAIL:}
-    admin-password: ${ZIVANTA_DEMO_ADMIN_PASSWORD:}
+    admin-email: ${ZIVANTA_DEMO_ADMIN_EMAIL:admin@zivanta.com}
+    admin-password: ${ZIVANTA_DEMO_ADMIN_PASSWORD:admin@123}

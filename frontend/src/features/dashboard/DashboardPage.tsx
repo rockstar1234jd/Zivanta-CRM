@@ -3,11 +3,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Activity,
   ArrowRight,
+  BarChart3,
   Building2,
   ClipboardList,
+  Columns3,
   FileText,
   IndianRupee,
   RefreshCw,
+  Sparkles,
   Users
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
@@ -78,51 +81,67 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 animate-fade-in">
           {error}
         </div>
       )}
 
-      {/* Optional Date Range Filter */}
-      <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-        <span className="text-brand-muted">Billing period filter:</span>
-        <input
-          type="date"
-          aria-label="Filter from date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-        />
-        <span className="text-brand-muted">to</span>
-        <input
-          type="date"
-          aria-label="Filter to date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-        />
-        {(fromDate || toDate) && (
-          <button
-            type="button"
-            onClick={() => {
-              setFromDate('');
-              setToDate('');
-            }}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-brand-navy hover:bg-slate-50"
-          >
-            Reset
-          </button>
-        )}
-      </div>
+      {/* Executive Overview Banner + Billing Period Filter */}
+      <section className="z-card flex flex-col gap-4 bg-gradient-to-r from-white via-white to-amber-50/40 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-brand-goldDark">
+            Operations &amp; Revenue Overview
+          </div>
+          <h2 className="mt-0.5 text-lg font-bold text-brand-navy">
+            Welcome, {user?.fullName ?? 'Team'}
+          </h2>
+          <p className="mt-0.5 text-xs text-brand-muted">
+            Real-time counts across enquiries, quotations, execution schedules, and GST / Non-GST billing.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-brand-muted">Billing period filter:</span>
+          <input
+            type="date"
+            aria-label="Filter from date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
+          />
+          <span className="text-brand-muted">to</span>
+          <input
+            type="date"
+            aria-label="Filter to date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
+          />
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+              className="z-btn-secondary min-h-[38px]"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* KPI Cards — Strictly real data, zero fake production figures */}
       <section aria-label="Workspace metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-brand-muted">
+        <div className="z-card-hover border-t-4 border-t-brand-navy p-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
             <span>Active Clients</span>
-            <Users className="h-4 w-4 text-brand-goldDark" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100">
+              <Users className="h-4 w-4 text-brand-navy" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy">
+          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
             {loading && localCounts === undefined ? '—' : activeClients}
           </div>
           <div className="mt-1 text-xs text-brand-muted">
@@ -130,23 +149,27 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-brand-muted">
+        <div className="z-card-hover border-t-4 border-t-brand-gold p-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
             <span>Pending Quotations</span>
-            <FileText className="h-4 w-4 text-brand-goldDark" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50">
+              <FileText className="h-4 w-4 text-brand-goldDark" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy">
+          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
             {localCounts?.pendingQuotes ?? summary?.pendingQuotations ?? 0}
           </div>
-          <div className="mt-1 text-xs text-brand-muted">Draft & Sent quotations</div>
+          <div className="mt-1 text-xs text-brand-muted">Draft &amp; Sent quotations</div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-brand-muted">
+        <div className="z-card-hover border-t-4 border-t-sky-600 p-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
             <span>Active Work Orders</span>
-            <ClipboardList className="h-4 w-4 text-brand-goldDark" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50">
+              <ClipboardList className="h-4 w-4 text-sky-700" />
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy">
+          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
             {summary?.activeWorkOrders ?? localCounts?.activeWos ?? 0}
           </div>
           <div className="mt-1 text-xs text-brand-muted">
@@ -154,15 +177,17 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-brand-muted">
+        <div className="z-card-hover border-t-4 border-t-emerald-600 p-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
             <span>Billed vs. Cash Received</span>
-            <IndianRupee className="h-4 w-4 text-brand-goldDark" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50">
+              <IndianRupee className="h-4 w-4 text-emerald-700" />
+            </span>
           </div>
-          <div className="mt-2 text-lg font-bold text-brand-navy">
+          <div className="mt-2 text-lg font-bold text-brand-navy tabular-nums">
             ₹ {summary?.receivedTotalInr ?? '0.00'}
           </div>
-          <div className="mt-1 text-xs text-brand-muted">
+          <div className="mt-1 text-xs text-brand-muted tabular-nums">
             Billed: ₹ {summary?.billedTotalInr ?? '0.00'} · Due: ₹{' '}
             {summary?.outstandingTotalInr ?? '0.00'}
           </div>
@@ -171,7 +196,7 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
 
       {/* Empty Workspace Onboarding State (A20) */}
       {activeClients === 0 && !loading && (
-        <section className="rounded-xl border border-dashed border-brand-gold/70 bg-white p-6 text-center">
+        <section className="rounded-2xl border border-dashed border-brand-gold/70 bg-white p-6 text-center shadow-card">
           <Building2 className="mx-auto h-8 w-8 text-brand-goldDark" />
           <h2 className="mt-2 text-base font-semibold text-brand-navy">
             Your workspace is ready
@@ -185,7 +210,7 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
               <button
                 type="button"
                 onClick={onQuickCreateClient}
-                className="min-h-[44px] rounded-lg bg-brand-navy px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="z-btn-primary min-h-[44px]"
               >
                 Add First Client
               </button>
@@ -193,7 +218,7 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-brand-ink hover:bg-slate-50"
+              className="z-btn-secondary min-h-[44px]"
             >
               Review Company Settings
             </button>
@@ -203,69 +228,44 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
 
       {/* Quick Actions & Recent Audit Activity */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-          <h2 className="text-sm font-semibold text-brand-navy">Quick Actions</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('pipeline')}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs font-medium hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2">
-              <ClipboardList className="h-4 w-4 text-brand-navy" />
-              Open 6-Stage Delivery Pipeline
-            </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('billing')}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs font-medium hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2">
-              <IndianRupee className="h-4 w-4 text-brand-navy" />
-              Invoices &amp; Payment Ledger
-            </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('clients')}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs font-medium hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-brand-navy" />
-              Browse Client Directory
-            </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('sync')}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs font-medium hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2">
-              <RefreshCw className="h-4 w-4 text-brand-navy" />
-              Inspect Sync Queue ({pendingOps})
-            </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs font-medium hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-brand-navy" />
-              Company & Role Settings
-            </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-          </button>
+        <section className="z-card p-4 space-y-2.5 sm:p-5">
+          <h2 className="text-sm font-bold text-brand-navy">Quick Actions</h2>
+          {[
+            { tab: 'leads' as NavTab, label: 'Leads, Meetings & Follow-ups', icon: Sparkles },
+            { tab: 'pipeline' as NavTab, label: 'Open 11-Stage Sales & Delivery Pipeline', icon: Columns3 },
+            { tab: 'billing' as NavTab, label: 'Invoices & Payment Ledger', icon: IndianRupee },
+            { tab: 'reports' as NavTab, label: 'Complete Lifecycle Report', icon: BarChart3 },
+            { tab: 'clients' as NavTab, label: 'Browse Client Directory', icon: Users },
+            { tab: 'sync' as NavTab, label: `Inspect Sync Queue (${pendingOps})`, icon: RefreshCw },
+            { tab: 'settings' as NavTab, label: 'Company & Role Settings', icon: Building2 }
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.tab}
+                type="button"
+                onClick={() => onNavigate(item.tab)}
+                className="group flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-medium text-brand-ink transition hover:border-brand-gold/60 hover:bg-brand-ivory/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="h-4 w-4 text-brand-navy" />
+                  {item.label}
+                </span>
+                <ArrowRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-navy" />
+              </button>
+            );
+          })}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-            <Activity className="h-4 w-4 text-brand-goldDark" />
-            <h2 className="text-sm font-semibold text-brand-navy">Recent Audit Activity</h2>
+        <section className="z-card p-4 sm:p-5 lg:col-span-2">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-brand-goldDark" />
+              <h2 className="text-sm font-bold text-brand-navy">Recent Audit Activity</h2>
+            </div>
+            <span className="text-[11px] font-medium text-brand-muted">
+              {summary?.recentActivity.length ?? 0} latest events
+            </span>
           </div>
 
           {!summary || summary.recentActivity.length === 0 ? (
@@ -277,15 +277,20 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
           ) : (
             <ul className="mt-3 divide-y divide-slate-100">
               {summary.recentActivity.map((ev) => (
-                <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
-                  <div>
-                    <span className="font-semibold text-brand-navy">{ev.action}</span>
-                    <span className="ml-2 text-brand-muted">
+                <li
+                  key={ev.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs transition hover:bg-slate-50/70 rounded-lg px-2 -mx-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-brand-navy">
+                      {ev.action}
+                    </span>
+                    <span className="text-brand-muted">
                       {ev.entityType}
                       {typeof ev.summary?.name === 'string' ? ` · ${ev.summary.name}` : ''}
                     </span>
                   </div>
-                  <time className="text-[11px] text-slate-600">
+                  <time className="text-[11px] text-brand-muted tabular-nums">
                     {new Date(ev.createdAt).toLocaleString()}
                   </time>
                 </li>

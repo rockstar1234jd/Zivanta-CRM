@@ -3,10 +3,16 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #F8F7F4;
     color: #172333;
+    overflow-x: hidden;
   }
 
   button:focus-visible,
@@ -16,5 +22,42 @@
   select:focus-visible {
     outline: 2px solid #8A6520;
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .z-card {
+    @apply rounded-2xl border border-slate-200/90 bg-white shadow-card transition-all duration-200;
+  }
+
+  .z-card-hover {
+    @apply z-card hover:-translate-y-0.5 hover:border-slate-300/90 hover:shadow-elevated;
+  }
+
+  .z-btn-primary {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-brand-navy px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:bg-slate-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .z-btn-secondary {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-brand-navy shadow-sm transition-all duration-150 hover:bg-slate-50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .z-input {
+    @apply min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-brand-ink transition-colors duration-150 placeholder:text-slate-400 focus:border-brand-goldDark;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

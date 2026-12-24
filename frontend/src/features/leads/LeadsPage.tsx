@@ -494,14 +494,14 @@ export function LeadsPage({ onNavigate }: LeadsPageProps) {
                 key={l.id}
                 type="button"
                 onClick={() => setSelectedId(l.id)}
-                className={`w-full rounded-xl border p-3 text-left transition ${
+                className={`w-full rounded-2xl border p-3.5 text-left transition-all duration-150 ${
                   selected?.id === l.id
-                    ? 'border-brand-gold bg-white shadow-sm ring-1 ring-brand-gold/40'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
+                    ? 'border-brand-gold bg-white shadow-elevated ring-1 ring-brand-gold/40'
+                    : 'border-slate-200/90 bg-white shadow-card hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-brand-gold">{l.leadNumber} · {l.source}</span>
+                  <span className="text-xs font-bold text-brand-goldDark">{l.leadNumber} · {l.source}</span>
                   <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                     l.stage === 'CLOSED_LOST'
                       ? 'bg-red-100 text-red-800'
@@ -527,10 +527,10 @@ export function LeadsPage({ onNavigate }: LeadsPageProps) {
               Select a lead to log WhatsApp/Email outreach, schedule a meeting, mark Won/Lost, or promote to Client.
             </div>
           ) : (
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-card sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
-                  <div className="text-xs font-bold text-brand-gold">{selected.leadNumber} · {selected.source}</div>
+                  <div className="text-xs font-bold text-brand-goldDark">{selected.leadNumber} · {selected.source}</div>
                   <h3 className="text-base font-semibold text-brand-navy">{selected.title}</h3>
                   <div className="text-xs text-brand-muted">
                     {selected.contactName} {selected.contactPhone ? `· ${selected.contactPhone}` : ''} {selected.contactEmail ? `· ${selected.contactEmail}` : ''}

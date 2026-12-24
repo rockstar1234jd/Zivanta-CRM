@@ -94,15 +94,15 @@ export function ReportsPage() {
               { label: 'GST Invoices', value: report.totalInvoicesGst },
               { label: 'Non-GST Bills', value: report.totalInvoicesNonGst }
             ].map((m) => (
-              <div key={m.label} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-                <div className="text-[11px] text-brand-muted">{m.label}</div>
-                <div className="mt-1 text-xl font-bold text-brand-navy">{m.value}</div>
+              <div key={m.label} className="z-card-hover p-3.5">
+                <div className="text-[11px] font-medium text-brand-muted">{m.label}</div>
+                <div className="mt-1 text-xl font-bold text-brand-navy tabular-nums">{m.value}</div>
               </div>
             ))}
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-            <table className="w-full text-left text-xs">
+          <div className="z-card overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-brand-ivory text-brand-navy">
                 <tr>
                   <th className="p-2.5">Lead</th>
@@ -120,8 +120,8 @@ export function ReportsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {report.rows.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="p-2.5 font-medium text-brand-gold">{r.leadNumber ?? '—'}</td>
+                  <tr key={i} className="transition-colors hover:bg-slate-50/80">
+                    <td className="p-2.5 font-semibold text-brand-goldDark">{r.leadNumber ?? '—'}</td>
                     <td className="p-2.5">{r.leadSource ?? 'DIRECT'}</td>
                     <td className="p-2.5">{r.leadStage ?? '—'}</td>
                     <td className="p-2.5 font-medium text-brand-navy">{r.clientName}</td>
@@ -129,8 +129,8 @@ export function ReportsPage() {
                     <td className="p-2.5">{r.workOrderNumber ?? r.workOrderStatus ?? '—'}</td>
                     <td className="p-2.5">{r.invoiceNumber ?? '—'}</td>
                     <td className="p-2.5">{r.taxMode ?? '—'}</td>
-                    <td className="p-2.5 text-right font-semibold">₹ {r.invoiceTotalInr}</td>
-                    <td className="p-2.5 text-right text-emerald-700">₹ {r.paidAmountInr}</td>
+                    <td className="p-2.5 text-right font-semibold tabular-nums">₹ {r.invoiceTotalInr}</td>
+                    <td className="p-2.5 text-right font-medium text-emerald-700 tabular-nums">₹ {r.paidAmountInr}</td>
                     <td className="p-2.5">{r.paymentStatus ?? '—'}</td>
                   </tr>
                 ))}

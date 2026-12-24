@@ -23,8 +23,11 @@ function AppContent() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-brand-ivory text-sm text-brand-muted">
-        Loading workspace...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-brand-ivory text-sm text-brand-muted">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-navy text-lg font-bold text-amber-200 shadow-elevated animate-pulse">
+          Z
+        </div>
+        <span className="font-medium text-brand-navy">Loading workspace...</span>
       </div>
     );
   }
@@ -46,28 +49,30 @@ function AppContent() {
       onGlobalSearchChange={setGlobalSearch}
       onQuickCreateClient={triggerQuickCreateClient}
     >
-      {tab === 'dashboard' && (
-        <DashboardPage onNavigate={setTab} onQuickCreateClient={triggerQuickCreateClient} />
-      )}
-      {tab === 'leads' && <LeadsPage onNavigate={setTab} />}
-      {tab === 'pipeline' && <PipelinePage onNavigate={setTab} />}
-      {tab === 'clients' && (
-        <ClientsPage
-          externalSearch={globalSearch}
-          onExternalSearchChange={setGlobalSearch}
-          quickCreateSignal={quickCreateSignal}
-        />
-      )}
-      {tab === 'quotations' && (
-        <QuotationsPage onConverted={() => setTab('workorders')} />
-      )}
-      {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
-      {tab === 'schedule' && <SchedulePage />}
-      {tab === 'billing' && <BillingPage />}
-      {tab === 'reports' && <ReportsPage />}
-      {tab === 'integrations' && <IntegrationsPage />}
-      {tab === 'sync' && <SyncCentrePage />}
-      {tab === 'settings' && <SettingsPage />}
+      <div key={tab} className="animate-fade-up">
+        {tab === 'dashboard' && (
+          <DashboardPage onNavigate={setTab} onQuickCreateClient={triggerQuickCreateClient} />
+        )}
+        {tab === 'leads' && <LeadsPage onNavigate={setTab} />}
+        {tab === 'pipeline' && <PipelinePage onNavigate={setTab} />}
+        {tab === 'clients' && (
+          <ClientsPage
+            externalSearch={globalSearch}
+            onExternalSearchChange={setGlobalSearch}
+            quickCreateSignal={quickCreateSignal}
+          />
+        )}
+        {tab === 'quotations' && (
+          <QuotationsPage onConverted={() => setTab('workorders')} />
+        )}
+        {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
+        {tab === 'schedule' && <SchedulePage />}
+        {tab === 'billing' && <BillingPage />}
+        {tab === 'reports' && <ReportsPage />}
+        {tab === 'integrations' && <IntegrationsPage />}
+        {tab === 'sync' && <SyncCentrePage />}
+        {tab === 'settings' && <SettingsPage />}
+      </div>
     </AppShell>
   );
 }

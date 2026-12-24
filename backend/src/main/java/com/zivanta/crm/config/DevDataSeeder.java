@@ -44,10 +44,10 @@ public class DevDataSeeder implements CommandLineRunner {
     private final ClientService clientService;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${zivanta.seed.admin-email:admin@zivanta-demo.local}")
+    @Value("${zivanta.seed.admin-email:admin@zivanta.com}")
     private String adminEmail;
 
-    @Value("${zivanta.seed.admin-password:ChangeMe@Local123!}")
+    @Value("${zivanta.seed.admin-password:admin@123}")
     private String adminPassword;
 
     public DevDataSeeder(
@@ -57,8 +57,7 @@ public class DevDataSeeder implements CommandLineRunner {
             UserRepository userRepository,
             ClientRepository clientRepository,
             ClientService clientService,
-            PasswordEncoder passwordEncoder
-    ) {
+            PasswordEncoder passwordEncoder) {
         this.companyRepository = companyRepository;
         this.settingsRepository = settingsRepository;
         this.roleRepository = roleRepository;
@@ -102,9 +101,12 @@ public class DevDataSeeder implements CommandLineRunner {
             log.info("Seeded dev demo admin user: {}", adminEmail);
         }
 
-        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000011", "sales@zivanta-demo.local", "Demo Sales Executive", "SALES");
-        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000012", "ops@zivanta-demo.local", "Demo Operations Engineer", "OPERATIONS");
-        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000013", "accounts@zivanta-demo.local", "Demo Accounts Officer", "ACCOUNTS");
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000011", "sales@zivanta-demo.local", "Demo Sales Executive",
+                "SALES");
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000012", "ops@zivanta-demo.local",
+                "Demo Operations Engineer", "OPERATIONS");
+        seedRoleUserIfAbsent("00000000-0000-0000-0000-000000000013", "accounts@zivanta-demo.local",
+                "Demo Accounts Officer", "ACCOUNTS");
 
         if (clientRepository.count() == 0) {
             seedClient("Apex Precision Engineering Pvt. Ltd.", "07", "29ABCDE1234F1Z5",
@@ -144,8 +146,7 @@ public class DevDataSeeder implements CommandLineRunner {
             String line1,
             String city,
             String state,
-            String pincode
-    ) {
+            String pincode) {
         clientService.create(
                 DEMO_COMPANY_ID,
                 DEMO_ADMIN_ID,
@@ -155,9 +156,8 @@ public class DevDataSeeder implements CommandLineRunner {
                         gstin,
                         stateCode,
                         "Synthetic demo record for local Sprint 1 development.",
-                        List.of(new ContactInput(null, contactName, "Quality Manager", contactEmail, contactPhone, true)),
-                        List.of(new AddressInput(null, "BOTH", line1, null, city, state, stateCode, pincode, true))
-                )
-        );
+                        List.of(new ContactInput(null, contactName, "Quality Manager", contactEmail, contactPhone,
+                                true)),
+                        List.of(new AddressInput(null, "BOTH", line1, null, city, state, stateCode, pincode, true))));
     }
 }

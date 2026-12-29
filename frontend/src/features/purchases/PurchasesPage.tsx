@@ -5,6 +5,8 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  FileJson,
+  FileSpreadsheet,
   FileText,
   IndianRupee,
   Plus,
@@ -19,6 +21,12 @@ import { useAuth } from '../../app/AuthContext';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ApiError, purchasesApi, type PurchaseUpsertPayload } from '../../lib/api';
+import {
+  downloadPurchasesExcel,
+  downloadPurchasesJson,
+  filterPurchasesByMonth,
+  monthToDateRange
+} from '../../lib/billsExport';
 import type {
   PurchaseBillType,
   PurchasePaymentStatus,
@@ -119,6 +127,9 @@ export function PurchasesPage() {
   const [payFilter, setPayFilter] = useState<'ALL' | PurchasePaymentStatus>('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [exportMonth, setExportMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [exportAllMonths, setExportAllMonths] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<PurchaseRecord | null>(null);
@@ -222,6 +233,46 @@ export function PurchasesPage() {
     setPendingBillFile(null);
     setError(null);
     setShowForm(true);
+  };
+
+  const handleMonthlyPurchaseExport = async (format: 'xlsx' | 'json') => {
+    setError(null);
+    setMessage(null);
+    setExporting(true);
+    try {
+      const monthKey = exportAllMonths ? 'ALL' : exportMonth;
+      let sourceRows = items;
+      if (!offlineMode && navigator.onLine) {
+        const range = monthToDateRange(monthKey);
+        const res = await purchasesApi.list(range);
+        sourceRows = res.items;
+      }
+      const monthly = filterPurchasesByMonth(sourceRows, monthKey);
+      if (monthly.length === 0) {
+        setError(
+          exportAllMonths
+            ? 'No purchase bills found to export.'
+            : `No purchase bills found for ${exportMonth}. Choose another month or All Months.`
+        );
+        return;
+      }
+      const label = exportAllMonths ? 'all months' : exportMonth;
+      if (format === 'xlsx') {
+        await downloadPurchasesExcel({ purchases: monthly, month: monthKey });
+        setMessage(`Downloaded ${monthly.length} purchase bill(s) as Excel (.xlsx) for ${label}.`);
+      } else {
+        downloadPurchasesJson({
+          purchases: monthly,
+          month: monthKey,
+          companyName: user?.companyName
+        });
+        setMessage(`Downloaded ${monthly.length} purchase bill(s) as JSON (.json) for ${label}.`);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to export monthly purchase bills.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -434,6 +485,45 @@ export function PurchasesPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              aria-label="Export purchases month"
+              disabled={exportAllMonths}
+              value={exportMonth}
+              onChange={(e) => setExportMonth(e.target.value)}
+              className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-brand-navy disabled:bg-slate-100 disabled:text-slate-400"
+            />
+            <button
+              type="button"
+              onClick={() => setExportAllMonths((v) => !v)}
+              className={`min-h-[42px] rounded-xl border px-2.5 text-xs font-medium ${
+                exportAllMonths
+                  ? 'border-brand-navy bg-brand-navy text-white'
+                  : 'border-slate-300 bg-brand-ivory text-brand-navy hover:bg-slate-100'
+              }`}
+            >
+              {exportAllMonths ? 'All ✓' : 'All'}
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              data-testid="export-purchases-excel-btn"
+              onClick={() => void handleMonthlyPurchaseExport('xlsx')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              data-testid="export-purchases-json-btn"
+              onClick={() => void handleMonthlyPurchaseExport('json')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-brand-ivory px-3 text-xs font-semibold text-brand-navy hover:bg-amber-50 disabled:opacity-60"
+            >
+              <FileJson className="h-3.5 w-3.5 text-brand-goldDark" />
+              JSON (.json)
+            </button>
             <a
               href={purchasesApi.exportCsvUrl({
                 billType: billTypeFilter,

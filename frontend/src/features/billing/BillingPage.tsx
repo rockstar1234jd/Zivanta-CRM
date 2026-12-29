@@ -1,6 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Banknote, CheckCircle2, CreditCard, FileDown, IndianRupee, Lock, Plus, Receipt, ShieldCheck } from 'lucide-react';
+import {
+  Banknote,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  FileDown,
+  FileJson,
+  FileSpreadsheet,
+  IndianRupee,
+  Lock,
+  Plus,
+  Receipt,
+  ShieldCheck
+} from 'lucide-react';
 import { invoicesApi, paymentsApi } from '../../lib/api';
+import {
+  downloadSalesBillsExcel,
+  downloadSalesBillsJson,
+  filterInvoicesByMonth
+} from '../../lib/billsExport';
 import { generateDraftInvoicePdf } from '../../lib/invoicePdf';
 import { useAuth } from '../../app/AuthContext';
 import { createInvoiceDraftOffline, recordPaymentOffline } from '../../offline/operationsRepo';
@@ -67,6 +85,9 @@ export function BillingPage() {
   const [inlineSubmitting, setInlineSubmitting] = useState(false);
 
   const [draftMode, setDraftMode] = useState<'AUTO_GST' | 'NON_GST'>('AUTO_GST');
+  const [exportMonth, setExportMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [exportAllMonths, setExportAllMonths] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -348,6 +369,46 @@ export function BillingPage() {
       !invoices.some((i) => i.workOrderId === w.id && i.status !== 'VOID')
   );
 
+  const exportMonthKey = exportAllMonths ? 'ALL' : exportMonth;
+  const exportTargetInvoices = filterInvoicesByMonth(invoices, exportMonthKey);
+
+  const handleBulkExport = async (format: 'xlsx' | 'json') => {
+    setError(null);
+    setMessage(null);
+    if (exportTargetInvoices.length === 0) {
+      setError(
+        exportAllMonths
+          ? 'No bills available to export yet.'
+          : `No bills found for ${exportMonth}. Choose another month or switch to All Months.`
+      );
+      return;
+    }
+    setExporting(true);
+    try {
+      const label = exportAllMonths ? 'all months' : exportMonth;
+      if (format === 'xlsx') {
+        await downloadSalesBillsExcel({
+          invoices: exportTargetInvoices,
+          clients,
+          month: exportMonthKey
+        });
+        setMessage(`Downloaded ${exportTargetInvoices.length} bill(s) as Excel (.xlsx) for ${label}.`);
+      } else {
+        downloadSalesBillsJson({
+          invoices: exportTargetInvoices,
+          clients,
+          month: exportMonthKey,
+          companyName: user?.companyName
+        });
+        setMessage(`Downloaded ${exportTargetInvoices.length} bill(s) as JSON (.json) for ${label}.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export monthly bills');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -383,6 +444,60 @@ export function BillingPage() {
 
       {subTab === 'invoices' ? (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-brand-navy">
+                <Calendar className="h-3.5 w-3.5 text-brand-gold" />
+                Monthly Bills Download:
+              </span>
+              <input
+                type="month"
+                aria-label="Export bills month"
+                disabled={exportAllMonths}
+                value={exportMonth}
+                onChange={(e) => setExportMonth(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-brand-navy disabled:bg-slate-100 disabled:text-slate-400"
+              />
+              <button
+                type="button"
+                onClick={() => setExportAllMonths((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                  exportAllMonths
+                    ? 'border-brand-navy bg-brand-navy text-white'
+                    : 'border-slate-300 bg-brand-ivory text-brand-navy hover:bg-slate-100'
+                }`}
+              >
+                {exportAllMonths ? 'All Months ✓' : 'All Months'}
+              </button>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700">
+                {exportTargetInvoices.length} {exportTargetInvoices.length === 1 ? 'bill' : 'bills'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exporting}
+                data-testid="export-bills-excel-btn"
+                onClick={() => void handleBulkExport('xlsx')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+                Download Excel (.xlsx)
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                data-testid="export-bills-json-btn"
+                onClick={() => void handleBulkExport('json')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-brand-ivory px-3 py-1.5 text-xs font-semibold text-brand-navy hover:bg-amber-50 disabled:opacity-60"
+              >
+                <FileJson className="h-3.5 w-3.5 text-brand-goldDark" />
+                Download JSON (.json)
+              </button>
+            </div>
+          </div>
+
           {eligibleWosForDraft.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-gold/40 bg-white p-3 text-xs">
               <span className="font-semibold text-brand-navy">Ready to Draft Invoice:</span>

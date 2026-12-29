@@ -1,6 +1,21 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ClientRecord, CompanySettings, InvoiceRecord } from '../types/models';
+import { generateUpiQrDataUrl } from './imageUtils';
+
+function imageFormatFromDataUrl(dataUrl: string): 'PNG' | 'JPEG' {
+  return dataUrl.toLowerCase().includes('image/jpeg') ? 'JPEG' : 'PNG';
+}
+
+async function getImageDimensions(dataUrl: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () =>
+      resolve({ width: img.naturalWidth || 120, height: img.naturalHeight || 50 });
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
 
 async function loadFontBase64(url: string): Promise<string | null> {
   try {
@@ -24,8 +39,9 @@ export async function generateDraftInvoicePdf(params: {
   client?: ClientRecord | null;
   settings?: CompanySettings | null;
   companyName: string;
+  includeSignatory?: boolean;
 }): Promise<Blob> {
-  const { invoice, client, settings, companyName } = params;
+  const { invoice, client, settings, companyName, includeSignatory = true } = params;
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 
   const [regB64, boldB64] = await Promise.all([
@@ -156,6 +172,65 @@ export async function generateDraftInvoicePdf(params: {
     doc.text(`UPI Remittance: ${settings.upiId}`, 40, afterY + 38);
   }
   doc.text(`Paid to date: ${currencyPrefix}${invoice.paidAmount}  |  Balance due: ${currencyPrefix}${invoice.balanceDue}`, 40, afterY + 54);
+
+  const resolvedQrDataUrl =
+    settings?.paymentQrDataUrl ||
+    (await generateUpiQrDataUrl(
+      settings?.upiId,
+      settings?.legalName || companyName,
+      invoice.balanceDue
+    ));
+  if (resolvedQrDataUrl) {
+    try {
+      doc.addImage(
+        resolvedQrDataUrl,
+        imageFormatFromDataUrl(resolvedQrDataUrl),
+        40,
+        afterY + 64,
+        60,
+        60
+      );
+      doc.setFont(fontFamily, 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Scan to Pay', 70, afterY + 132, { align: 'center' });
+      doc.setTextColor(16, 28, 44);
+    } catch {
+      // Skip invalid QR image gracefully
+    }
+  }
+
+  // Authorised Signatory (Image for Digital / WA / Mail; Blank space for Physical Print)
+  const signatoryDataUrl = includeSignatory ? settings?.signatoryImageDataUrl || null : null;
+  let sigLabelY = afterY + 136;
+  if (signatoryDataUrl) {
+    const dims = await getImageDimensions(signatoryDataUrl);
+    const maxW = 126;
+    const maxH = 44;
+    let drawW = maxW;
+    let drawH = maxH;
+    if (dims && dims.width > 0 && dims.height > 0) {
+      const ratio = Math.min(maxW / dims.width, maxH / dims.height);
+      drawW = Math.max(24, dims.width * ratio);
+      drawH = Math.max(16, dims.height * ratio);
+    }
+    try {
+      doc.addImage(
+        signatoryDataUrl,
+        imageFormatFromDataUrl(signatoryDataUrl),
+        555 - drawW,
+        sigLabelY - drawH - 4,
+        drawW,
+        drawH
+      );
+    } catch {
+      // Fall back to blank signatory area
+    }
+  }
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(16, 28, 44);
+  doc.text('Authorised Signatory', 555, sigLabelY, { align: 'right' });
 
   return doc.output('blob');
 }

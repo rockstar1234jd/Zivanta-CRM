@@ -65,6 +65,11 @@ public class InvoicePdfService {
 
     @Transactional(readOnly = true)
     public byte[] renderPdf(UUID companyId, UUID invoiceId) {
+        return renderPdf(companyId, invoiceId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] renderPdf(UUID companyId, UUID invoiceId, boolean includeSignatory) {
         InvoiceDto inv = billingService.get(companyId, invoiceId);
         boolean isDraft = inv.status() == InvoiceStatus.DRAFT || inv.issuedSnapshot() == null;
 
@@ -93,7 +98,7 @@ public class InvoicePdfService {
 
             RenderModel model = isDraft
                     ? buildFromLiveEntities(companyId, inv)
-                    : buildFromSnapshot(inv.issuedSnapshot());
+                    : buildFromSnapshot(companyId, inv.issuedSnapshot());
 
             // 1. Header
             PdfPTable header = new PdfPTable(new float[]{1.2f, 1.3f});
@@ -276,6 +281,37 @@ public class InvoicePdfService {
             lower.addCell(totalsCell);
             doc.add(lower);
 
+            // Authorised Signatory (Image for Digital / WA / Mail PDF; blank gap for physical Print)
+            PdfPTable sigTable = new PdfPTable(1);
+            sigTable.setWidthPercentage(100);
+            sigTable.setSpacingBefore(6);
+            sigTable.setSpacingAfter(8);
+
+            PdfPCell sigCell = new PdfPCell();
+            sigCell.setBorder(Rectangle.NO_BORDER);
+            sigCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            sigCell.setPadding(0);
+
+            String sigDataUrl = model.bankDetails != null
+                    ? model.bankDetails.get(PdfQrSupport.KEY_SIGNATORY_IMAGE)
+                    : null;
+            Image sigImage = includeSignatory ? PdfQrSupport.decodeImage(sigDataUrl) : null;
+            if (sigImage != null) {
+                sigImage.scaleToFit(126f, 44f);
+                sigImage.setAlignment(Element.ALIGN_RIGHT);
+                sigCell.addElement(sigImage);
+            } else {
+                Paragraph blankGap = new Paragraph(" ", fBody);
+                blankGap.setSpacingBefore(34);
+                sigCell.addElement(blankGap);
+            }
+            Paragraph sig = new Paragraph("Authorised Signatory", fBold);
+            sig.setAlignment(Element.ALIGN_RIGHT);
+            sig.setSpacingBefore(4);
+            sigCell.addElement(sig);
+            sigTable.addCell(sigCell);
+            doc.add(sigTable);
+
             if (hasText(model.notes)) {
                 Paragraph p = new Paragraph("Notes: " + model.notes, fMuted);
                 p.setSpacingAfter(8);
@@ -331,7 +367,7 @@ public class InvoicePdfService {
     }
 
     @SuppressWarnings("unchecked")
-    private RenderModel buildFromSnapshot(Map<String, Object> snap) {
+    private RenderModel buildFromSnapshot(UUID companyId, Map<String, Object> snap) {
         List<Map<String, Object>> rawItems = (List<Map<String, Object>>) snap.getOrDefault("items", List.of());
         List<RenderLine> lines = rawItems.stream()
                 .map(m -> new RenderLine(
@@ -346,9 +382,34 @@ public class InvoicePdfService {
                 ))
                 .toList();
 
-        Map<String, String> bankDetails = snap.get("bankDetails") instanceof Map<?, ?> bm
-                ? (Map<String, String>) bm
-                : Map.of();
+        Map<String, String> bankDetails = new java.util.LinkedHashMap<>();
+        if (snap.get("bankDetails") instanceof Map<?, ?> bm) {
+            bm.forEach((k, v) -> {
+                if (k != null && v != null) {
+                    bankDetails.put(String.valueOf(k), String.valueOf(v));
+                }
+            });
+        }
+
+        // Backfill live Payment QR / Authorised Signatory / UPI ID if an older snapshot lacks them
+        String upiId = str(snap.get("upiId"));
+        CompanySettingsEntity liveSettings = settingsRepository.findById(companyId).orElse(null);
+        if (liveSettings != null) {
+            if (!hasText(upiId) && hasText(liveSettings.getUpiId())) {
+                upiId = liveSettings.getUpiId();
+            }
+            Map<String, String> liveBank = liveSettings.getBankDetailsJson();
+            if (liveBank != null) {
+                if (!hasText(bankDetails.get(PdfQrSupport.KEY_PAYMENT_QR))
+                        && hasText(liveBank.get(PdfQrSupport.KEY_PAYMENT_QR))) {
+                    bankDetails.put(PdfQrSupport.KEY_PAYMENT_QR, liveBank.get(PdfQrSupport.KEY_PAYMENT_QR));
+                }
+                if (!hasText(bankDetails.get(PdfQrSupport.KEY_SIGNATORY_IMAGE))
+                        && hasText(liveBank.get(PdfQrSupport.KEY_SIGNATORY_IMAGE))) {
+                    bankDetails.put(PdfQrSupport.KEY_SIGNATORY_IMAGE, liveBank.get(PdfQrSupport.KEY_SIGNATORY_IMAGE));
+                }
+            }
+        }
 
         return new RenderModel(
                 str(snap.get("companyName")),
@@ -356,7 +417,7 @@ public class InvoicePdfService {
                 str(snap.get("companyAddress")),
                 str(snap.get("companyEmail")),
                 str(snap.get("companyPhone")),
-                str(snap.get("upiId")),
+                upiId,
                 bankDetails,
                 str(snap.get("clientName")),
                 str(snap.get("clientGstin")),

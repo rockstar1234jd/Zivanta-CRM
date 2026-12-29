@@ -285,7 +285,8 @@ export const invoicesApi = {
       method: 'POST',
       body: JSON.stringify({ version, reason })
     }),
-  pdfUrl: (id: string) => apiUrl(`/api/v1/invoices/${id}/pdf`)
+  pdfUrl: (id: string, includeSignatory = true) =>
+    apiUrl(`/api/v1/invoices/${id}/pdf?includeSignatory=${includeSignatory}`)
 };
 
 export const leadsApi = {

@@ -9,17 +9,21 @@ import {
   FileSpreadsheet,
   IndianRupee,
   Lock,
+  Mail,
+  MessageCircle,
   Plus,
+  Printer,
   Receipt,
   ShieldCheck
 } from 'lucide-react';
-import { invoicesApi, paymentsApi } from '../../lib/api';
+import { invoicesApi, paymentsApi, quotationsApi } from '../../lib/api';
 import {
   downloadSalesBillsExcel,
   downloadSalesBillsJson,
   filterInvoicesByMonth
 } from '../../lib/billsExport';
 import { generateDraftInvoicePdf } from '../../lib/invoicePdf';
+import { generateDraftQuotationPdf } from '../../lib/quotationPdf';
 import { useAuth } from '../../app/AuthContext';
 import { createInvoiceDraftOffline, recordPaymentOffline } from '../../offline/operationsRepo';
 import {
@@ -29,10 +33,12 @@ import {
 } from './billingHelpers';
 import type {
   ClientRecord,
+  CompanySettings,
   DerivedPaymentStatus,
   InvoiceRecord,
   PaymentMethod,
   PaymentRecord,
+  QuotationRecord,
   WorkOrderRecord
 } from '../../types/models';
 
@@ -57,8 +63,11 @@ export function BillingPage() {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([]);
+  const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
   const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
   const [selectedInvId, setSelectedInvId] = useState<string | null>(null);
+  const [includeLinkedQuote, setIncludeLinkedQuote] = useState(true);
 
   // Payment creation state
   const [showPayForm, setShowPayForm] = useState(false);
@@ -93,17 +102,21 @@ export function BillingPage() {
 
   const loadData = async () => {
     if (!db) return;
-    const [invs, pays, wos, cls] = await Promise.all([
+    const [invs, pays, wos, qts, cls, settingsRow] = await Promise.all([
       db.invoices.orderBy('updatedAt').reverse().toArray(),
       db.payments.orderBy('paymentDate').reverse().toArray(),
       db.workOrders.toArray(),
-      db.clients.toArray()
+      db.quotations.toArray(),
+      db.clients.toArray(),
+      user ? db.companySettings.get(user.companyId) : Promise.resolve(undefined)
     ]);
     const sortedClients = [...cls].sort((a, b) => a.name.localeCompare(b.name));
     setInvoices(invs);
     setPayments(pays);
     setWorkOrders(wos);
+    setQuotations(qts);
     setClients(sortedClients);
+    setCompanySettings(settingsRow ?? null);
     if (!selectedInvId && invs.length > 0) setSelectedInvId(invs[0].id);
     if (!payClientId && sortedClients.length > 0) setPayClientId(sortedClients[0].id);
   };
@@ -115,6 +128,9 @@ export function BillingPage() {
   }, []);
 
   const selectedInv = invoices.find((i) => i.id === selectedInvId) ?? null;
+  const selectedClient = selectedInv ? clients.find((c) => c.id === selectedInv.clientId) ?? null : null;
+  const selectedWo = selectedInv ? workOrders.find((w) => w.id === selectedInv.workOrderId) ?? null : null;
+  const linkedQuote = selectedWo ? quotations.find((q) => q.id === selectedWo.quotationId) ?? null : null;
   const userRoles = user?.roles ?? [];
   const canRecordPayment = userRoles.includes('ADMIN') || userRoles.includes('ACCOUNTS') || userRoles.includes('SALES');
   const canAllocatePayment = userRoles.includes('ADMIN') || userRoles.includes('ACCOUNTS');
@@ -179,10 +195,36 @@ export function BillingPage() {
     }
   };
 
-  const handleDownloadPdf = async (inv: InvoiceRecord) => {
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadInvoicePdfFile = async (inv: InvoiceRecord, includeSignatory = true) => {
+    const baseName = inv.invoiceNumber
+      ? inv.invoiceNumber.replace(/\//g, '_')
+      : `INV_DRAFT_${inv.id.slice(0, 8)}`;
+    const suffix = includeSignatory ? 'Digital' : 'PrintBlank';
+    const filename = `${baseName}-${suffix}.pdf`;
+
     if (!offlineMode && navigator.onLine && inv.syncState === 'SYNCED') {
-      window.open(invoicesApi.pdfUrl(inv.id), '_blank', 'noopener,noreferrer');
-      return;
+      try {
+        const res = await fetch(invoicesApi.pdfUrl(inv.id, includeSignatory), {
+          credentials: 'include'
+        });
+        if (res.ok) {
+          triggerBlobDownload(await res.blob(), filename);
+          return;
+        }
+      } catch {
+        // Fallback to local generator below
+      }
     }
     if (!db) return;
     const client = await db.clients.get(inv.clientId);
@@ -191,10 +233,108 @@ export function BillingPage() {
       invoice: inv,
       client,
       settings,
-      companyName: user?.companyName ?? 'Zivanta Technical Solution & Services'
+      companyName: user?.companyName ?? 'Zivanta Technical Solution & Services',
+      includeSignatory
     });
-    const url = URL.createObjectURL(blob);
+    triggerBlobDownload(blob, filename);
+  };
+
+  const downloadQuotationPdfFile = async (quote: QuotationRecord) => {
+    const baseName = quote.quoteNumber
+      ? quote.quoteNumber.replace(/\//g, '_')
+      : `QUOTE_${quote.id.slice(0, 8)}`;
+    const filename = `${baseName}-Digital.pdf`;
+
+    if (!offlineMode && navigator.onLine && quote.syncState === 'SYNCED' && quote.status !== 'DRAFT') {
+      try {
+        const res = await fetch(quotationsApi.pdfUrl(quote.id, true), { credentials: 'include' });
+        if (res.ok) {
+          triggerBlobDownload(await res.blob(), filename);
+          return;
+        }
+      } catch {
+        // Fallback to local generator below
+      }
+    }
+    if (!db) return;
+    const client = await db.clients.get(quote.clientId);
+    const settings = user ? await db.companySettings.get(user.companyId) : null;
+    const blob = await generateDraftQuotationPdf({
+      quotation: quote,
+      client,
+      settings,
+      companyName: user?.companyName ?? 'Zivanta Technical Solution & Services',
+      includeSignatory: true
+    });
+    triggerBlobDownload(blob, filename);
+  };
+
+  const handleDownloadPdf = async (inv: InvoiceRecord, includeSignatory = true) => {
+    if (!offlineMode && navigator.onLine && inv.syncState === 'SYNCED') {
+      window.open(invoicesApi.pdfUrl(inv.id, includeSignatory), '_blank', 'noopener,noreferrer');
+      return;
+    }
+    await downloadInvoicePdfFile(inv, includeSignatory);
+  };
+
+  const buildInvoiceShareText = (inv: InvoiceRecord, quote: QuotationRecord | null) => {
+    const invNum = inv.invoiceNumber ?? `DRAFT-${inv.id.slice(0, 8).toUpperCase()}`;
+    const contactName = selectedClient?.contacts?.[0]?.name || inv.clientName;
+    const lines = [
+      `Hello ${contactName},`,
+      `Please find attached Proposed Tax Bill ${invNum} (${inv.taxMode === 'NON_GST' ? 'Non-GST' : 'GST'}).`,
+      `Total Amount: INR ${inv.totalAmount} | Paid: INR ${inv.paidAmount} | Balance Due: INR ${inv.balanceDue}.`,
+      `Due Date: ${inv.dueDate}.`
+    ];
+    if (quote) {
+      lines.push(
+        `Linked Quotation: ${quote.quoteNumber ?? `DRAFT-${quote.id.slice(0, 8).toUpperCase()}`} (${quote.serviceTitle}).`
+      );
+    }
+    lines.push(`Regards,\n${companySettings?.legalName || user?.companyName || 'Zivanta CRM'}`);
+    return lines.join('\n');
+  };
+
+  const handleShareWhatsApp = async (inv: InvoiceRecord) => {
+    setError(null);
+    await downloadInvoicePdfFile(inv, true);
+    const quoteToAttach = includeLinkedQuote ? linkedQuote : null;
+    if (quoteToAttach) {
+      await downloadQuotationPdfFile(quoteToAttach);
+    }
+    const rawPhone = selectedClient?.contacts?.[0]?.phone ?? '';
+    const digits = rawPhone.replace(/[^\d]/g, '');
+    const waPhone = digits.length === 10 ? `91${digits}` : digits;
+    const msg = encodeURIComponent(buildInvoiceShareText(inv, quoteToAttach));
+    const url = waPhone ? `https://wa.me/${waPhone}?text=${msg}` : `https://wa.me/?text=${msg}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+    setMessage(
+      quoteToAttach
+        ? 'Bill PDF & Linked Quotation PDF (with Authorised Signatory & QR) downloaded — attach both PDFs in WhatsApp.'
+        : 'Bill PDF (with Authorised Signatory & QR) downloaded — attach the downloaded PDF in WhatsApp.'
+    );
+  };
+
+  const handleShareEmail = async (inv: InvoiceRecord) => {
+    setError(null);
+    await downloadInvoicePdfFile(inv, true);
+    const quoteToAttach = includeLinkedQuote ? linkedQuote : null;
+    if (quoteToAttach) {
+      await downloadQuotationPdfFile(quoteToAttach);
+    }
+    const email = selectedClient?.contacts?.[0]?.email ?? '';
+    const invNum = inv.invoiceNumber ?? `DRAFT-${inv.id.slice(0, 8).toUpperCase()}`;
+    const subjectText = quoteToAttach
+      ? `Invoice ${invNum} & Quotation ${quoteToAttach.quoteNumber ?? ''} — ${inv.clientName}`
+      : `Invoice ${invNum} — ${inv.clientName}`;
+    const subject = encodeURIComponent(subjectText);
+    const body = encodeURIComponent(buildInvoiceShareText(inv, quoteToAttach));
+    window.location.href = `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+    setMessage(
+      quoteToAttach
+        ? 'Bill PDF & Linked Quotation PDF (with Authorised Signatory & QR) downloaded — attach both PDFs to your email draft.'
+        : 'Bill PDF (with Authorised Signatory & QR) downloaded — attach the downloaded PDF to your email draft.'
+    );
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -595,11 +735,43 @@ export function BillingPage() {
                       )}
                       <button
                         type="button"
-                        onClick={() => void handleDownloadPdf(selectedInv)}
+                        data-testid="invoice-download-pdf-btn"
+                        title="Downloads PDF including Authorised Signatory and Payment QR"
+                        onClick={() => void handleDownloadPdf(selectedInv, true)}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-brand-navy hover:bg-slate-50"
                       >
-                        <FileDown className="h-3.5 w-3.5" />
+                        <FileDown className="h-3.5 w-3.5 text-brand-goldDark" />
                         Proposed Tax Invoice PDF
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="invoice-print-blank-btn"
+                        title="Print PDF with blank Authorised Signatory area for physical stamp/signature"
+                        onClick={() => void handleDownloadPdf(selectedInv, false)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        Print Blank
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="invoice-share-wa-btn"
+                        title="Download Bill PDF (with Authorised Signatory) & send on WhatsApp"
+                        onClick={() => void handleShareWhatsApp(selectedInv)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="invoice-share-email-btn"
+                        title="Download Bill PDF (with Authorised Signatory) & send by Email"
+                        onClick={() => void handleShareEmail(selectedInv)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        Email
                       </button>
                       {selectedInv.status === 'DRAFT' && (
                         <button
@@ -618,6 +790,31 @@ export function BillingPage() {
                       )}
                     </div>
                   </div>
+
+                  {linkedQuote && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-gold/30 bg-brand-ivory/60 px-3 py-2 text-[11px] text-brand-navy">
+                      <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={includeLinkedQuote}
+                          onChange={(e) => setIncludeLinkedQuote(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-brand-navy"
+                        />
+                        <span>
+                          Also include Linked Quotation{' '}
+                          <strong>{linkedQuote.quoteNumber ?? 'Draft'}</strong> when sending via WhatsApp / Email
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void downloadQuotationPdfFile(linkedQuote)}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-brand-navy hover:bg-slate-50"
+                      >
+                        <FileDown className="h-3 w-3 text-brand-goldDark" />
+                        Quotation PDF
+                      </button>
+                    </div>
+                  )}
 
                   {selectedInv.status === 'ISSUED' && (
                     <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">

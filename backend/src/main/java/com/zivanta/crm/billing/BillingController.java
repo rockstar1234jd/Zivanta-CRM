@@ -94,9 +94,13 @@ public class BillingController {
 
     @GetMapping("/{id}/pdf")
     @PreAuthorize("hasAnyRole('ADMIN','SALES','OPERATIONS','ACCOUNTS')")
-    public ResponseEntity<byte[]> pdf(@AuthenticationPrincipal UserPrincipal principal, @PathVariable UUID id) {
+    public ResponseEntity<byte[]> pdf(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "true") boolean includeSignatory
+    ) {
         InvoiceDto inv = billingService.get(principal.getCompanyId(), id);
-        byte[] bytes = pdfService.renderPdf(principal.getCompanyId(), id);
+        byte[] bytes = pdfService.renderPdf(principal.getCompanyId(), id, includeSignatory);
         String filename = (inv.invoiceNumber() != null ? inv.invoiceNumber().replace('/', '_') : "INV_DRAFT_" + id.toString().substring(0, 8)) + ".pdf";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")

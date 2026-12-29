@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Banknote, CheckCircle2, FileDown, IndianRupee, Lock, Plus, Receipt } from 'lucide-react';
+import { Banknote, CheckCircle2, CreditCard, FileDown, IndianRupee, Lock, Plus, Receipt, ShieldCheck } from 'lucide-react';
 import { invoicesApi, paymentsApi } from '../../lib/api';
 import { generateDraftInvoicePdf } from '../../lib/invoicePdf';
 import { useAuth } from '../../app/AuthContext';
 import { createInvoiceDraftOffline, recordPaymentOffline } from '../../offline/operationsRepo';
+import {
+  computeSuggestedAllocation,
+  findClientUnallocatedPayments,
+  validateInvoicePaymentAmount
+} from './billingHelpers';
 import type {
   ClientRecord,
   DerivedPaymentStatus,
@@ -53,6 +58,14 @@ export function BillingPage() {
   const [allocInvId, setAllocInvId] = useState('');
   const [allocAmount, setAllocAmount] = useState('');
 
+  // Inline payment update state for an issued invoice
+  const [showInlinePayForm, setShowInlinePayForm] = useState(false);
+  const [inlinePayAmount, setInlinePayAmount] = useState('');
+  const [inlinePayDate, setInlinePayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [inlinePayMethod, setInlinePayMethod] = useState<PaymentMethod>('UPI');
+  const [inlinePayRef, setInlinePayRef] = useState('');
+  const [inlineSubmitting, setInlineSubmitting] = useState(false);
+
   const [draftMode, setDraftMode] = useState<'AUTO_GST' | 'NON_GST'>('AUTO_GST');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +94,12 @@ export function BillingPage() {
   }, []);
 
   const selectedInv = invoices.find((i) => i.id === selectedInvId) ?? null;
+  const userRoles = user?.roles ?? [];
+  const canRecordPayment = userRoles.includes('ADMIN') || userRoles.includes('ACCOUNTS') || userRoles.includes('SALES');
+  const canAllocatePayment = userRoles.includes('ADMIN') || userRoles.includes('ACCOUNTS');
+  const clientUnallocatedAdvances = selectedInv
+    ? findClientUnallocatedPayments(payments, selectedInv.clientId)
+    : [];
 
   const handleCreateDraftForWo = async (wo: WorkOrderRecord) => {
     if (!user || !db) return;
@@ -178,6 +197,10 @@ export function BillingPage() {
           allocateInvoiceId: payAllocInvId || null
         });
         await db.payments.put({ ...saved, syncState: 'SYNCED' });
+        if (payAllocInvId) {
+          const updatedInv = await invoicesApi.get(payAllocInvId);
+          await db.invoices.put({ ...updatedInv, syncState: 'SYNCED' });
+        }
         setPayAmount('');
         setPayRef('');
         setShowPayForm(false);
@@ -222,6 +245,8 @@ export function BillingPage() {
     try {
       const updated = await paymentsApi.allocate(allocPayment.id, allocInvId, allocAmount);
       await db.payments.put({ ...updated, syncState: 'SYNCED' });
+      const updatedInv = await invoicesApi.get(allocInvId);
+      await db.invoices.put({ ...updatedInv, syncState: 'SYNCED' });
       setAllocPayment(null);
       setAllocAmount('');
       setMessage('Payment allocated cleanly.');
@@ -229,6 +254,91 @@ export function BillingPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Allocation rejected');
+    }
+  };
+
+  const openInlinePaymentForm = (inv: InvoiceRecord) => {
+    setError(null);
+    setMessage(null);
+    setInlinePayAmount(inv.balanceDue);
+    setInlinePayDate(new Date().toISOString().slice(0, 10));
+    setInlinePayMethod('UPI');
+    setInlinePayRef('');
+    setShowInlinePayForm(true);
+  };
+
+  const handleInlineInvoicePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInv || !db) return;
+    setError(null);
+    setMessage(null);
+
+    const validationError = validateInvoicePaymentAmount(inlinePayAmount, selectedInv.balanceDue);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    if (offlineMode || !navigator.onLine) {
+      setError('Online connection required to update payment against an official issued invoice.');
+      return;
+    }
+
+    setInlineSubmitting(true);
+    try {
+      const savedPayment = await paymentsApi.record({
+        clientId: selectedInv.clientId,
+        workOrderId: selectedInv.workOrderId,
+        amount: Number(inlinePayAmount).toFixed(2),
+        paymentDate: inlinePayDate,
+        method: inlinePayMethod,
+        referenceNo: inlinePayRef.trim() || null,
+        advance: false,
+        allocateInvoiceId: selectedInv.id
+      });
+      await db.payments.put({ ...savedPayment, syncState: 'SYNCED' });
+      const refreshedInv = await invoicesApi.get(selectedInv.id);
+      await db.invoices.put({ ...refreshedInv, syncState: 'SYNCED' });
+
+      setShowInlinePayForm(false);
+      setInlinePayRef('');
+      setMessage(
+        `Payment ₹ ${Number(inlinePayAmount).toFixed(2)} updated for ${refreshedInv.invoiceNumber ?? 'invoice'} (${refreshedInv.derivedPaymentStatus}).`
+      );
+      await coordinator?.syncNow();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update invoice payment');
+    } finally {
+      setInlineSubmitting(false);
+    }
+  };
+
+  const handleApplyAdvanceToSelected = async (advancePayment: PaymentRecord) => {
+    if (!selectedInv || !db) return;
+    setError(null);
+    setMessage(null);
+    if (offlineMode || !navigator.onLine) {
+      setError('Online connection required to apply advance payment against an issued invoice.');
+      return;
+    }
+    const applyAmt = computeSuggestedAllocation(selectedInv.balanceDue, advancePayment.unallocatedAmount);
+    if (Number(applyAmt) <= 0) return;
+
+    setInlineSubmitting(true);
+    try {
+      const updatedPayment = await paymentsApi.allocate(advancePayment.id, selectedInv.id, applyAmt);
+      await db.payments.put({ ...updatedPayment, syncState: 'SYNCED' });
+      const refreshedInv = await invoicesApi.get(selectedInv.id);
+      await db.invoices.put({ ...refreshedInv, syncState: 'SYNCED' });
+      setMessage(
+        `Applied ₹ ${applyAmt} from existing advance to ${refreshedInv.invoiceNumber ?? 'invoice'} (${refreshedInv.derivedPaymentStatus}).`
+      );
+      await coordinator?.syncNow();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to apply existing advance');
+    } finally {
+      setInlineSubmitting(false);
     }
   };
 
@@ -309,7 +419,10 @@ export function BillingPage() {
                   <button
                     key={inv.id}
                     type="button"
-                    onClick={() => setSelectedInvId(inv.id)}
+                    onClick={() => {
+                      setSelectedInvId(inv.id);
+                      setShowInlinePayForm(false);
+                    }}
                     className={`w-full rounded-xl border p-3 text-left transition ${
                       selectedInv?.id === inv.id
                         ? 'border-brand-gold bg-white shadow-sm ring-1 ring-brand-gold/40'
@@ -352,6 +465,19 @@ export function BillingPage() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {selectedInv.status === 'ISSUED' && Number(selectedInv.balanceDue) > 0 && canRecordPayment && (
+                        <button
+                          type="button"
+                          data-testid="invoice-record-payment-btn"
+                          onClick={() =>
+                            showInlinePayForm ? setShowInlinePayForm(false) : openInlinePaymentForm(selectedInv)
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          {showInlinePayForm ? 'Cancel Payment Update' : 'Update / Record Payment'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleDownloadPdf(selectedInv)}
@@ -378,6 +504,120 @@ export function BillingPage() {
                     </div>
                   </div>
 
+                  {selectedInv.status === 'ISSUED' && (
+                    <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-navy" />
+                      <span>
+                        GST &amp; line-item totals on an issued bill are audit-locked.{' '}
+                        {Number(selectedInv.balanceDue) > 0
+                          ? 'When client payment arrives (partial or full), click "Update / Record Payment" above to change Due → Partial → Paid.'
+                          : 'Full payment has been settled for this invoice.'}
+                      </span>
+                    </div>
+                  )}
+
+                  {showInlinePayForm && selectedInv.status === 'ISSUED' && Number(selectedInv.balanceDue) > 0 && (
+                    <form
+                      onSubmit={(e) => void handleInlineInvoicePayment(e)}
+                      data-testid="invoice-inline-payment-form"
+                      className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-emerald-950">
+                          Update Client Payment for {selectedInv.invoiceNumber ?? 'Invoice'}
+                        </div>
+                        <span className="text-[11px] text-emerald-800">
+                          Remaining Due: ₹ {selectedInv.balanceDue}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                        <label className="text-xs">
+                          <span className="font-medium text-brand-navy">Amount Received (₹)</span>
+                          <input
+                            required
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            max={selectedInv.balanceDue}
+                            value={inlinePayAmount}
+                            onChange={(e) => setInlinePayAmount(e.target.value)}
+                            className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </label>
+                        <label className="text-xs">
+                          <span className="font-medium text-brand-navy">Payment Date</span>
+                          <input
+                            required
+                            type="date"
+                            value={inlinePayDate}
+                            onChange={(e) => setInlinePayDate(e.target.value)}
+                            className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </label>
+                        <label className="text-xs">
+                          <span className="font-medium text-brand-navy">Method</span>
+                          <select
+                            value={inlinePayMethod}
+                            onChange={(e) => setInlinePayMethod(e.target.value as PaymentMethod)}
+                            className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="UPI">UPI</option>
+                            <option value="NEFT_RTGS">NEFT / RTGS</option>
+                            <option value="BANK_TRANSFER">Bank Transfer</option>
+                            <option value="CHEQUE">Cheque</option>
+                            <option value="CASH">Cash</option>
+                          </select>
+                        </label>
+                        <label className="text-xs">
+                          <span className="font-medium text-brand-navy">UTR / Ref No.</span>
+                          <input
+                            value={inlinePayRef}
+                            onChange={(e) => setInlinePayRef(e.target.value)}
+                            placeholder="UPI / UTR / Cheque #"
+                            className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-600">
+                          Enter ₹ {selectedInv.balanceDue} for full settlement (PAID), or less for PARTIAL.
+                        </span>
+                        <button
+                          type="submit"
+                          disabled={inlineSubmitting}
+                          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                        >
+                          {inlineSubmitting ? 'Updating...' : 'Save Payment Update'}
+                        </button>
+                      </div>
+
+                      {canAllocatePayment && clientUnallocatedAdvances.length > 0 && (
+                        <div className="border-t border-emerald-200 pt-2">
+                          <div className="mb-1.5 text-[11px] font-semibold text-brand-navy">
+                            Or Apply Existing Unallocated Advance from {selectedInv.clientName}:
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {clientUnallocatedAdvances.map((adv) => {
+                              const suggested = computeSuggestedAllocation(selectedInv.balanceDue, adv.unallocatedAmount);
+                              return (
+                                <button
+                                  key={adv.id}
+                                  type="button"
+                                  disabled={inlineSubmitting}
+                                  onClick={() => void handleApplyAdvanceToSelected(adv)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:bg-amber-50"
+                                >
+                                  <Banknote className="h-3 w-3 text-amber-700" />
+                                  Apply ₹ {suggested} ({adv.method} · {adv.paymentDate})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </form>
+                  )}
+
                   <div className="grid grid-cols-3 gap-2 rounded-lg bg-brand-ivory p-3 text-xs">
                     <div>
                       <div className="text-brand-muted">Total</div>
@@ -392,6 +632,29 @@ export function BillingPage() {
                       <div className="font-bold text-amber-800">₹ {selectedInv.balanceDue}</div>
                     </div>
                   </div>
+
+                  {selectedInv.allocations && selectedInv.allocations.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 p-3">
+                      <div className="mb-2 text-xs font-semibold text-brand-navy">
+                        Payments Applied ({selectedInv.allocations.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {selectedInv.allocations.map((alloc) => (
+                          <div
+                            key={alloc.allocationId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="text-slate-700">
+                              {alloc.paymentDate} · {alloc.method}
+                              {alloc.paymentReference ? ` · Ref: ${alloc.paymentReference}` : ''}
+                              {alloc.advance ? ' (Advance)' : ''}
+                            </span>
+                            <span className="font-semibold text-emerald-700">₹ {alloc.allocatedAmount}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">

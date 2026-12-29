@@ -267,6 +267,7 @@ export const schedulesApi = {
 };
 
 export const invoicesApi = {
+  get: (id: string) => apiRequest<InvoiceRecord>(`/api/v1/invoices/${id}`),
   create: (payload: {
     workOrderId: string;
     invoiceDate?: string;

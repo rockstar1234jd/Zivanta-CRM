@@ -7,6 +7,7 @@ import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { IntegrationsPage } from '../features/integrations/IntegrationsPage';
 import { LeadsPage } from '../features/leads/LeadsPage';
 import { PipelinePage } from '../features/pipeline/PipelinePage';
+import { PurchasesPage } from '../features/purchases/PurchasesPage';
 import { QuotationsPage } from '../features/quotations/QuotationsPage';
 import { ReportsPage } from '../features/reports/ReportsPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
@@ -68,6 +69,7 @@ function AppContent() {
         {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
         {tab === 'schedule' && <SchedulePage />}
         {tab === 'billing' && <BillingPage />}
+        {tab === 'purchases' && <PurchasesPage />}
         {tab === 'reports' && <ReportsPage />}
         {tab === 'integrations' && <IntegrationsPage />}
         {tab === 'sync' && <SyncCentrePage />}

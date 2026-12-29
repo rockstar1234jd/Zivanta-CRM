@@ -19,7 +19,11 @@ import type {
   PaymentMethod,
   PaymentRecord,
   PipelineCard,
+  PurchaseBillType,
+  PurchaseListResponse,
   PurchaseOrderRecord,
+  PurchasePaymentStatus,
+  PurchaseRecord,
   QuotationRecord,
   ScheduleRecord,
   TaxMode,
@@ -443,5 +447,102 @@ export const paymentsApi = {
     apiRequest<PaymentRecord>(`/api/v1/payments/${paymentId}/void`, {
       method: 'POST',
       body: JSON.stringify({ version, reason })
+    })
+};
+
+export interface PurchaseUpsertPayload {
+  billType: PurchaseBillType;
+  vendorName: string;
+  vendorGstin?: string | null;
+  billNumber: string;
+  purchaseDate: string;
+  category?: string;
+  description: string;
+  hsnSac?: string | null;
+  taxMode?: TaxMode;
+  taxableAmount: string;
+  gstRate: string;
+  paymentStatus: PurchasePaymentStatus;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  notes?: string | null;
+}
+
+export const purchasesApi = {
+  list: (params?: {
+    billType?: PurchaseBillType | 'ALL';
+    paymentStatus?: PurchasePaymentStatus | 'ALL';
+    from?: string;
+    to?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.billType && params.billType !== 'ALL') qs.set('billType', params.billType);
+    if (params?.paymentStatus && params.paymentStatus !== 'ALL') {
+      qs.set('paymentStatus', params.paymentStatus);
+    }
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const s = qs.toString();
+    return apiRequest<PurchaseListResponse>(`/api/v1/purchases${s ? `?${s}` : ''}`);
+  },
+  create: (payload: PurchaseUpsertPayload) =>
+    apiRequest<PurchaseRecord>('/api/v1/purchases', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  update: (id: string, payload: PurchaseUpsertPayload & { version: number }) =>
+    apiRequest<PurchaseRecord>(`/api/v1/purchases/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  uploadBill: async (id: string, file: File): Promise<PurchaseRecord> => {
+    const csrf = await ensureCsrfToken();
+    const form = new FormData();
+    form.append('file', file);
+    const headers = new Headers();
+    if (csrf) headers.set('X-XSRF-TOKEN', csrf);
+    const res = await fetch(apiUrl(`/api/v1/purchases/${id}/bill`), {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include'
+    });
+    if (!res.ok) {
+      let msg = `Bill upload failed (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.detail) msg = String(body.detail);
+        else if (body?.message) msg = String(body.message);
+      } catch {
+        // ignore parse failure
+      }
+      throw new ApiError(res.status, 'PURCHASE_BILL_UPLOAD_FAILED', msg);
+    }
+    return (await res.json()) as PurchaseRecord;
+  },
+  billUrl: (id: string) => apiUrl(`/api/v1/purchases/${id}/bill`),
+  exportCsvUrl: (params?: {
+    billType?: PurchaseBillType | 'ALL';
+    paymentStatus?: PurchasePaymentStatus | 'ALL';
+    from?: string;
+    to?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.billType && params.billType !== 'ALL') qs.set('billType', params.billType);
+    if (params?.paymentStatus && params.paymentStatus !== 'ALL') {
+      qs.set('paymentStatus', params.paymentStatus);
+    }
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const s = qs.toString();
+    return apiUrl(`/api/v1/purchases/export.csv${s ? `?${s}` : ''}`);
+  },
+  remove: (id: string) =>
+    apiRequest<void>(`/api/v1/purchases/${id}`, {
+      method: 'DELETE'
     })
 };

@@ -1,4 +1,6 @@
 spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DATABASE:${POSTGRES_DB:zivanta_crm}}?sslmode=disable&connectTimeout=5
   jpa:
     show-sql: false
 

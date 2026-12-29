@@ -4,5 +4,6 @@ public enum DocumentType {
     QUOTATION,
     WORK_ORDER,
     INVOICE,
-    LEAD
+    LEAD,
+    PURCHASE
 }

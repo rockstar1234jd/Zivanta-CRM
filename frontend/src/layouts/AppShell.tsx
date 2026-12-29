@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShoppingBag,
   Sparkles,
   Users,
   WifiOff,
@@ -34,6 +35,7 @@ export type NavTab =
   | 'workorders'
   | 'schedule'
   | 'billing'
+  | 'purchases'
   | 'reports'
   | 'integrations'
   | 'sync'
@@ -57,6 +59,7 @@ const TAB_TITLE: Record<NavTab, string> = {
   workorders: 'Work Orders',
   schedule: 'Schedule & Visits',
   billing: 'Billing (GST / Non-GST) & Payments',
+  purchases: 'Purchases & Expense Bills (GST / Non-GST)',
   reports: 'Complete Report',
   integrations: 'Integrations & CSV',
   sync: 'Sync Centre',
@@ -84,7 +87,8 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'quotations', label: 'Quotations', icon: FileText },
       { id: 'workorders', label: 'Work Orders', icon: ClipboardList },
       { id: 'schedule', label: 'Schedule', icon: CalendarClock },
-      { id: 'billing', label: 'Billing & Payments', icon: IndianRupee }
+      { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
+      { id: 'purchases', label: 'Purchases & Bills', icon: ShoppingBag }
     ]
   },
   {
@@ -375,6 +379,7 @@ export function AppShell({
                 { id: 'workorders', label: 'Work Orders', icon: ClipboardList },
                 { id: 'schedule', label: 'Schedule & Visits', icon: CalendarClock },
                 { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
+                { id: 'purchases', label: 'Purchases & Bills', icon: ShoppingBag },
                 { id: 'reports', label: 'Complete Report', icon: BarChart3 },
                 { id: 'integrations', label: 'Integrations & CSV', icon: Plug },
                 { id: 'settings', label: 'Settings & Administration', icon: Settings }

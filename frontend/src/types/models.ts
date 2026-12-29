@@ -616,3 +616,54 @@ export interface SyncMetaRecord {
   key: string;
   value: unknown;
 }
+
+export type PurchaseBillType = 'GST' | 'NON_GST';
+export type PurchasePaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+
+export interface PurchaseRecord {
+  id: string;
+  purchaseNumber: string;
+  billType: PurchaseBillType;
+  vendorName: string;
+  vendorGstin?: string | null;
+  billNumber: string;
+  purchaseDate: string;
+  category: string;
+  description: string;
+  hsnSac?: string | null;
+  taxMode: TaxMode;
+  taxableAmount: string;
+  gstRate: string;
+  cgstAmount: string;
+  sgstAmount: string;
+  igstAmount: string;
+  totalAmount: string;
+  paymentStatus: PurchasePaymentStatus;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  notes?: string | null;
+  hasBillFile: boolean;
+  billFileName?: string | null;
+  billMimeType?: string | null;
+  billSizeBytes?: number | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PurchaseSummary {
+  totalCount: number;
+  gstCount: number;
+  nonGstCount: number;
+  withBillCount: number;
+  totalSpendInr: string;
+  gstSpendInr: string;
+  nonGstSpendInr: string;
+  totalInputGstInr: string;
+  unpaidInr: string;
+}
+
+export interface PurchaseListResponse {
+  summary: PurchaseSummary;
+  items: PurchaseRecord[];
+}

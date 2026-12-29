@@ -1,10 +1,21 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Building2, KeyRound, Shield, UserPlus, WifiOff } from 'lucide-react';
+import {
+  Building2,
+  ImagePlus,
+  KeyRound,
+  Plus,
+  QrCode,
+  Shield,
+  Trash2,
+  UserPlus,
+  WifiOff
+} from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { ApiError, authApi, settingsApi, usersApi } from '../../lib/api';
+import { fileToNormalizedPngDataUrl } from '../../lib/imageUtils';
 import { changePasswordSchema } from '../../lib/validation';
-import type { CompanySettings, UserRole, UserSummary } from '../../types/models';
+import type { CompanySettings, ServiceTermsTemplate, UserRole, UserSummary } from '../../types/models';
 
 const ALL_ROLES: UserRole[] = ['ADMIN', 'SALES', 'OPERATIONS', 'ACCOUNTS'];
 
@@ -21,6 +32,7 @@ export function SettingsPage() {
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [settingsErr, setSettingsErr] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [newServiceName, setNewServiceName] = useState('');
 
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [newUserEmail, setNewUserEmail] = useState('');
@@ -89,6 +101,9 @@ export function SettingsPage() {
         upiId: settings.upiId ?? '',
         defaultTermsText: settings.defaultTermsText ?? '',
         defaultPaymentTermsText: settings.defaultPaymentTermsText ?? '',
+        paymentQrDataUrl: settings.paymentQrDataUrl ?? '',
+        signatoryImageDataUrl: settings.signatoryImageDataUrl ?? '',
+        serviceTerms: settings.serviceTerms ?? {},
         quoteValidityDays: Number(settings.quoteValidityDays),
         advancePct: Number(settings.advancePct),
         balancePct: Number(settings.balancePct),
@@ -296,6 +311,272 @@ export function SettingsPage() {
                   className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-50"
                 />
               </label>
+
+              <label className="block text-xs font-medium text-slate-700 sm:col-span-2">
+                UPI ID (Fallback QR if no custom QR uploaded)
+                <input
+                  disabled={!isAdmin || offlineMode}
+                  placeholder="e.g. zivanta@icici"
+                  value={settings.upiId ?? ''}
+                  onChange={(e) => setSettings({ ...settings, upiId: e.target.value })}
+                  className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-50"
+                />
+              </label>
+            </div>
+
+            {/* Payment QR & Authorised Signatory Images */}
+            <div className="grid gap-4 rounded-xl border border-slate-200 bg-brand-ivory/40 p-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-navy">
+                  <QrCode className="h-4 w-4 text-brand-goldDark" />
+                  <span>Payment QR Code (Quotation &amp; Invoice PDF)</span>
+                </div>
+                <p className="text-[11px] text-brand-muted">
+                  Attach your GPay / PhonePe / Bank UPI QR image. If left empty, a scannable UPI QR
+                  will be auto-generated from the UPI ID above.
+                </p>
+                {settings.paymentQrDataUrl && (
+                  <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5">
+                    <img
+                      src={settings.paymentQrDataUrl}
+                      alt="Company Payment QR"
+                      className="h-20 w-20 rounded border border-slate-200 object-contain"
+                    />
+                    {isAdmin && !offlineMode && (
+                      <button
+                        type="button"
+                        onClick={() => setSettings({ ...settings, paymentQrDataUrl: '' })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove QR
+                      </button>
+                    )}
+                  </div>
+                )}
+                {isAdmin && !offlineMode && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-brand-navy hover:bg-slate-50">
+                    <ImagePlus className="h-3.5 w-3.5 text-brand-goldDark" />
+                    <span>{settings.paymentQrDataUrl ? 'Replace Payment QR' : 'Attach Payment QR'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      data-testid="settings-qr-upload"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const dataUrl = await fileToNormalizedPngDataUrl(file, 420);
+                          setSettings({ ...settings, paymentQrDataUrl: dataUrl });
+                          setSettingsErr(null);
+                        } catch (err) {
+                          setSettingsErr(err instanceof Error ? err.message : 'Invalid QR image');
+                        }
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-navy">
+                  <ImagePlus className="h-4 w-4 text-brand-goldDark" />
+                  <span>Authorised Signatory (Signature &amp; Stamp)</span>
+                </div>
+                <p className="text-[11px] text-brand-muted">
+                  Included automatically in Digital PDFs for WhatsApp &amp; Email. Stays blank when
+                  printing hard copies.
+                </p>
+                {settings.signatoryImageDataUrl && (
+                  <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5">
+                    <img
+                      src={settings.signatoryImageDataUrl}
+                      alt="Authorised Signatory Stamp and Signature"
+                      className="h-16 max-w-[160px] rounded border border-slate-200 object-contain"
+                    />
+                    {isAdmin && !offlineMode && (
+                      <button
+                        type="button"
+                        onClick={() => setSettings({ ...settings, signatoryImageDataUrl: '' })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                )}
+                {isAdmin && !offlineMode && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-brand-navy hover:bg-slate-50">
+                    <ImagePlus className="h-3.5 w-3.5 text-brand-goldDark" />
+                    <span>
+                      {settings.signatoryImageDataUrl
+                        ? 'Replace Signature / Stamp'
+                        : 'Attach Signature / Stamp'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      data-testid="settings-signatory-upload"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const dataUrl = await fileToNormalizedPngDataUrl(file, 480);
+                          setSettings({ ...settings, signatoryImageDataUrl: dataUrl });
+                          setSettingsErr(null);
+                        } catch (err) {
+                          setSettingsErr(err instanceof Error ? err.message : 'Invalid signatory image');
+                        }
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            {/* Default & Service-Wise Terms & Payment Terms */}
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-navy">
+                  Default Quotation Terms &amp; Payment Terms
+                </h3>
+                <p className="mt-0.5 text-[11px] text-brand-muted">
+                  Used as fallback when no service-specific template is configured below.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Default Terms &amp; Conditions
+                  <textarea
+                    rows={4}
+                    disabled={!isAdmin || offlineMode}
+                    value={settings.defaultTermsText ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, defaultTermsText: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs disabled:bg-slate-50"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Default Payment Terms
+                  <textarea
+                    rows={4}
+                    disabled={!isAdmin || offlineMode}
+                    value={settings.defaultPaymentTermsText ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, defaultPaymentTermsText: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs disabled:bg-slate-50"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-brand-navy">
+                      Service-Wise Terms &amp; Payment Terms
+                    </h4>
+                    <p className="text-[11px] text-brand-muted">
+                      Selecting a matching Service Title in Quotation Builder loads its T&amp;C and
+                      Payment Terms automatically.
+                    </p>
+                  </div>
+                  {isAdmin && !offlineMode && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={newServiceName}
+                        onChange={(e) => setNewServiceName(e.target.value)}
+                        placeholder="e.g. HVAC Validation"
+                        className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const key = newServiceName.trim();
+                          if (!key) return;
+                          const currentMap: Record<string, ServiceTermsTemplate> = {
+                            ...(settings.serviceTerms ?? {})
+                          };
+                          if (!currentMap[key]) {
+                            currentMap[key] = {
+                              termsText: settings.defaultTermsText ?? '',
+                              paymentTermsText: settings.defaultPaymentTermsText ?? ''
+                            };
+                          }
+                          setSettings({ ...settings, serviceTerms: currentMap });
+                          setNewServiceName('');
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-brand-navy hover:bg-slate-50"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Service
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {Object.entries(settings.serviceTerms ?? {}).map(([serviceName, tpl]) => (
+                  <div
+                    key={serviceName}
+                    className="space-y-2 rounded-lg border border-slate-200 bg-brand-ivory/40 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-brand-navy">{serviceName}</span>
+                      {isAdmin && !offlineMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = { ...(settings.serviceTerms ?? {}) };
+                            delete next[serviceName];
+                            setSettings({ ...settings, serviceTerms: next });
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 hover:underline"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Terms &amp; Conditions
+                        <textarea
+                          rows={3}
+                          disabled={!isAdmin || offlineMode}
+                          value={tpl.termsText ?? ''}
+                          onChange={(e) => {
+                            const next = { ...(settings.serviceTerms ?? {}) };
+                            next[serviceName] = { ...tpl, termsText: e.target.value };
+                            setSettings({ ...settings, serviceTerms: next });
+                          }}
+                          className="mt-1 w-full rounded-md border border-slate-300 bg-white p-2 text-xs disabled:bg-slate-50"
+                        />
+                      </label>
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Payment Terms
+                        <textarea
+                          rows={3}
+                          disabled={!isAdmin || offlineMode}
+                          value={tpl.paymentTermsText ?? ''}
+                          onChange={(e) => {
+                            const next = { ...(settings.serviceTerms ?? {}) };
+                            next[serviceName] = { ...tpl, paymentTermsText: e.target.value };
+                            setSettings({ ...settings, serviceTerms: next });
+                          }}
+                          className="mt-1 w-full rounded-md border border-slate-300 bg-white p-2 text-xs disabled:bg-slate-50"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {settingsMsg && (

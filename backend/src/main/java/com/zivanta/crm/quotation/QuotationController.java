@@ -108,9 +108,13 @@ public class QuotationController {
 
     @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     @PreAuthorize("hasAnyRole('ADMIN','SALES','OPERATIONS','ACCOUNTS')")
-    public ResponseEntity<byte[]> pdf(@AuthenticationPrincipal UserPrincipal principal, @PathVariable UUID id) {
+    public ResponseEntity<byte[]> pdf(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "true") boolean includeSignatory
+    ) {
         QuotationDto q = quotationService.get(principal.getCompanyId(), id);
-        byte[] bytes = pdfService.renderPdf(principal.getCompanyId(), id);
+        byte[] bytes = pdfService.renderPdf(principal.getCompanyId(), id, includeSignatory);
         String safeName = (q.quoteNumber() != null ? q.quoteNumber() : "DRAFT-" + id.toString().substring(0, 8))
                 .replaceAll("[^a-zA-Z0-9._-]", "_") + ".pdf";
         return ResponseEntity.ok()

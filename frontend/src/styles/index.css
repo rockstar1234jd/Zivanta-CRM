@@ -61,3 +61,16 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  header,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+}

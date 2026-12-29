@@ -71,6 +71,11 @@ export interface ClientTimelineEvent {
   createdAt: string;
 }
 
+export interface ServiceTermsTemplate {
+  termsText?: string | null;
+  paymentTermsText?: string | null;
+}
+
 export interface CompanySettings {
   companyId: string;
   code: string;
@@ -84,6 +89,9 @@ export interface CompanySettings {
   upiId?: string | null;
   defaultTermsText?: string | null;
   defaultPaymentTermsText?: string | null;
+  paymentQrDataUrl?: string | null;
+  signatoryImageDataUrl?: string | null;
+  serviceTerms?: Record<string, ServiceTermsTemplate> | null;
   quoteValidityDays: number;
   advancePct: string | number;
   balancePct: string | number;

@@ -3,6 +3,7 @@ package com.zivanta.crm.quotation;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
+import com.lowagie.text.Image;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
@@ -18,6 +19,7 @@ import com.zivanta.crm.client.ClientDtos.AddressDto;
 import com.zivanta.crm.client.ClientDtos.ClientDto;
 import com.zivanta.crm.client.ClientDtos.ContactDto;
 import com.zivanta.crm.client.ClientService;
+import com.zivanta.crm.common.PdfQrSupport;
 import com.zivanta.crm.company.CompanyEntity;
 import com.zivanta.crm.company.CompanyRepository;
 import com.zivanta.crm.company.CompanySettingsEntity;
@@ -59,6 +61,11 @@ public class QuotationPdfService {
 
     @Transactional(readOnly = true)
     public byte[] renderPdf(UUID companyId, UUID quotationId) {
+        return renderPdf(companyId, quotationId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] renderPdf(UUID companyId, UUID quotationId, boolean includeSignatory) {
         QuotationDto q = quotationService.get(companyId, quotationId);
         boolean isDraft = q.status() == QuotationStatus.DRAFT || q.issuedSnapshot() == null;
 
@@ -85,7 +92,7 @@ public class QuotationPdfService {
 
             RenderModel model = isDraft
                     ? buildFromLiveEntities(companyId, q)
-                    : buildFromSnapshot(q.issuedSnapshot());
+                    : buildFromSnapshot(companyId, q.issuedSnapshot());
 
             // 1. Brand Header
             PdfPTable header = new PdfPTable(new float[]{1.2f, 1.3f});
@@ -190,13 +197,52 @@ public class QuotationPdfService {
             PdfPCell payCell = new PdfPCell();
             payCell.setBorderColor(GOLD);
             payCell.setPadding(8);
-            payCell.addElement(new Paragraph("Payment & Schedule Summary", fBold));
-            if (hasText(model.upiId)) {
-                payCell.addElement(new Paragraph("UPI ID: " + model.upiId, fBody));
+
+            Image qrImage = PdfQrSupport.resolvePaymentQrImage(
+                    model.paymentQrDataUrl,
+                    model.upiId,
+                    model.companyName,
+                    model.advanceAmount
+            );
+            if (qrImage != null) {
+                qrImage.scaleToFit(66f, 66f);
+                PdfPTable paySplit = new PdfPTable(new float[]{1.55f, 0.85f});
+                paySplit.setWidthPercentage(100);
+
+                PdfPCell payText = new PdfPCell();
+                payText.setBorder(Rectangle.NO_BORDER);
+                payText.setPadding(0);
+                payText.addElement(new Paragraph("Payment & Schedule Summary", fBold));
+                if (hasText(model.upiId)) {
+                    payText.addElement(new Paragraph("UPI ID: " + model.upiId, fBody));
+                }
+                payText.addElement(new Paragraph("Advance Payable (70%): ₹ " + model.advanceAmount, fBody));
+                payText.addElement(new Paragraph("Balance on Completion (30%): ₹ " + model.balanceAmount, fBody));
+                payText.addElement(new Paragraph("Currency: INR (All amounts authoritative on server)", fMuted));
+                paySplit.addCell(payText);
+
+                PdfPCell qrCell = new PdfPCell();
+                qrCell.setBorder(Rectangle.NO_BORDER);
+                qrCell.setPadding(2);
+                qrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                qrCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+                qrImage.setAlignment(Element.ALIGN_CENTER);
+                qrCell.addElement(qrImage);
+                Paragraph scanLbl = new Paragraph("Scan to Pay", new Font(baseBold, 7.2f, Font.NORMAL, MUTED));
+                scanLbl.setAlignment(Element.ALIGN_CENTER);
+                scanLbl.setSpacingBefore(2);
+                qrCell.addElement(scanLbl);
+                paySplit.addCell(qrCell);
+                payCell.addElement(paySplit);
+            } else {
+                payCell.addElement(new Paragraph("Payment & Schedule Summary", fBold));
+                if (hasText(model.upiId)) {
+                    payCell.addElement(new Paragraph("UPI ID: " + model.upiId, fBody));
+                }
+                payCell.addElement(new Paragraph("Advance Payable (70%): ₹ " + model.advanceAmount, fBody));
+                payCell.addElement(new Paragraph("Balance on Completion (30%): ₹ " + model.balanceAmount, fBody));
+                payCell.addElement(new Paragraph("Currency: INR (All amounts authoritative on server)", fMuted));
             }
-            payCell.addElement(new Paragraph("Advance Payable (70%): ₹ " + model.advanceAmount, fBody));
-            payCell.addElement(new Paragraph("Balance on Completion (30%): ₹ " + model.balanceAmount, fBody));
-            payCell.addElement(new Paragraph("Currency: INR (All amounts authoritative on server)", fMuted));
             lower.addCell(payCell);
 
             PdfPCell gap = new PdfPCell();
@@ -224,11 +270,32 @@ public class QuotationPdfService {
             doc.add(lower);
 
             // 5. Signatory & Terms
+            PdfPTable sigTable = new PdfPTable(1);
+            sigTable.setWidthPercentage(100);
+            sigTable.setSpacingBefore(6);
+            sigTable.setSpacingAfter(10);
+
+            PdfPCell sigCell = new PdfPCell();
+            sigCell.setBorder(Rectangle.NO_BORDER);
+            sigCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            sigCell.setPadding(0);
+
+            Image sigImage = includeSignatory ? PdfQrSupport.decodeImage(model.signatoryImageDataUrl) : null;
+            if (sigImage != null) {
+                sigImage.scaleToFit(126f, 44f);
+                sigImage.setAlignment(Element.ALIGN_RIGHT);
+                sigCell.addElement(sigImage);
+            } else {
+                Paragraph blankGap = new Paragraph(" ", fBody);
+                blankGap.setSpacingBefore(34);
+                sigCell.addElement(blankGap);
+            }
             Paragraph sig = new Paragraph("Authorised Signatory", fBold);
             sig.setAlignment(Element.ALIGN_RIGHT);
-            sig.setSpacingBefore(14);
-            sig.setSpacingAfter(10);
-            doc.add(sig);
+            sig.setSpacingBefore(4);
+            sigCell.addElement(sig);
+            sigTable.addCell(sigCell);
+            doc.add(sigTable);
 
             if (hasText(model.terms)) {
                 doc.add(new Paragraph("Terms & Conditions", new Font(baseBold, 9, Font.NORMAL, GOLD)));
@@ -264,9 +331,13 @@ public class QuotationPdfService {
                         i.lineAmount().toPlainString(), i.lineTotal().toPlainString()))
                 .toList();
 
+        Map<String, String> bankDetails = settings.getBankDetailsJson() != null ? settings.getBankDetailsJson() : Map.of();
+
         return new RenderModel(
                 company.getLegalName(), settings.getAddressLine(), settings.getGstin(),
                 settings.getEmail(), settings.getPhone(), settings.getUpiId(),
+                bankDetails.get(PdfQrSupport.KEY_PAYMENT_QR),
+                bankDetails.get(PdfQrSupport.KEY_SIGNATORY_IMAGE),
                 client.name(), clientAddr, client.gstin(),
                 contact != null ? contact.name() : "", contact != null ? contact.email() : "", contact != null ? contact.phone() : "",
                 q.serviceTitle(),
@@ -283,8 +354,22 @@ public class QuotationPdfService {
     }
 
     @SuppressWarnings("unchecked")
-    private RenderModel buildFromSnapshot(Map<String, Object> snap) {
+    private RenderModel buildFromSnapshot(UUID companyId, Map<String, Object> snap) {
         Map<String, Object> company = (Map<String, Object>) snap.getOrDefault("company", Map.of());
+        CompanySettingsEntity liveSettings = quotationService.loadSettings(companyId);
+        Map<String, String> liveBank = liveSettings.getBankDetailsJson() != null ? liveSettings.getBankDetailsJson() : Map.of();
+        String paymentQrDataUrl = str(company.get("paymentQrDataUrl"));
+        if (!hasText(paymentQrDataUrl)) {
+            paymentQrDataUrl = liveBank.getOrDefault(PdfQrSupport.KEY_PAYMENT_QR, "");
+        }
+        String signatoryImageDataUrl = str(company.get("signatoryImageDataUrl"));
+        if (!hasText(signatoryImageDataUrl)) {
+            signatoryImageDataUrl = liveBank.getOrDefault(PdfQrSupport.KEY_SIGNATORY_IMAGE, "");
+        }
+        String upiId = str(company.get("upiId"));
+        if (!hasText(upiId) && hasText(liveSettings.getUpiId())) {
+            upiId = liveSettings.getUpiId();
+        }
         Map<String, Object> client = (Map<String, Object>) snap.getOrDefault("client", Map.of());
         List<Map<String, Object>> contacts = (List<Map<String, Object>>) client.getOrDefault("contacts", List.of());
         List<Map<String, Object>> addresses = (List<Map<String, Object>>) client.getOrDefault("addresses", List.of());
@@ -303,7 +388,8 @@ public class QuotationPdfService {
 
         return new RenderModel(
                 str(company.get("legalName")), str(company.get("addressLine")), str(company.get("gstin")),
-                str(company.get("email")), str(company.get("phone")), str(company.get("upiId")),
+                str(company.get("email")), str(company.get("phone")), upiId,
+                paymentQrDataUrl, signatoryImageDataUrl,
                 str(client.get("name")), clientAddr, str(client.get("gstin")),
                 str(contact.get("name")), str(contact.get("email")), str(contact.get("phone")),
                 str(snap.get("serviceTitle")), str(snap.get("quoteNumber")),
@@ -388,6 +474,7 @@ public class QuotationPdfService {
 
     private record RenderModel(
             String companyName, String companyAddress, String companyGstin, String companyEmail, String companyPhone, String upiId,
+            String paymentQrDataUrl, String signatoryImageDataUrl,
             String clientName, String clientAddress, String clientGstin, String contactName, String contactEmail, String contactPhone,
             String serviceTitle, String quoteNumber, String quoteDate, String validTill, String referenceCode, String preparedBy,
             String taxMode, String subtotal, String cgst, String sgst, String igst, String discount, String siteVisit,

@@ -1,7 +1,10 @@
 package com.zivanta.crm.company;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zivanta.crm.audit.AuditService;
 import com.zivanta.crm.common.ApiProblemException;
+import com.zivanta.crm.common.PdfQrSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -28,16 +32,24 @@ public class CompanySettingsService {
     private final CompanyRepository companyRepository;
     private final CompanySettingsRepository settingsRepository;
     private final AuditService auditService;
+    private final ObjectMapper objectMapper;
 
     public CompanySettingsService(
             CompanyRepository companyRepository,
             CompanySettingsRepository settingsRepository,
-            AuditService auditService
+            AuditService auditService,
+            ObjectMapper objectMapper
     ) {
         this.companyRepository = companyRepository;
         this.settingsRepository = settingsRepository;
         this.auditService = auditService;
+        this.objectMapper = objectMapper;
     }
+
+    public record ServiceTermsTemplate(
+            @Size(max = 4000) String termsText,
+            @Size(max = 4000) String paymentTermsText
+    ) {}
 
     public record CompanySettingsDto(
             UUID companyId,
@@ -52,6 +64,9 @@ public class CompanySettingsService {
             String upiId,
             String defaultTermsText,
             String defaultPaymentTermsText,
+            String paymentQrDataUrl,
+            String signatoryImageDataUrl,
+            Map<String, ServiceTermsTemplate> serviceTerms,
             int quoteValidityDays,
             BigDecimal advancePct,
             BigDecimal balancePct,
@@ -75,6 +90,9 @@ public class CompanySettingsService {
             @Size(max = 100) String upiId,
             @Size(max = 4000) String defaultTermsText,
             @Size(max = 4000) String defaultPaymentTermsText,
+            String paymentQrDataUrl,
+            String signatoryImageDataUrl,
+            Map<String, @Valid ServiceTermsTemplate> serviceTerms,
             @Min(1) @Max(365) int quoteValidityDays,
             @NotNull @DecimalMin("0.00") @DecimalMax("100.00") BigDecimal advancePct,
             @NotNull @DecimalMin("0.00") @DecimalMax("100.00") BigDecimal balancePct,
@@ -123,6 +141,39 @@ public class CompanySettingsService {
         settings.setUpiId(blankToNull(req.upiId()));
         settings.setDefaultTermsText(blankToNull(req.defaultTermsText()));
         settings.setDefaultPaymentTermsText(blankToNull(req.defaultPaymentTermsText()));
+
+        Map<String, String> bankDetails = new LinkedHashMap<>(
+                settings.getBankDetailsJson() != null ? settings.getBankDetailsJson() : Map.of()
+        );
+        if (req.paymentQrDataUrl() != null) {
+            String normalizedQr = PdfQrSupport.normalizeImageDataUrl(req.paymentQrDataUrl(), "Payment QR image");
+            if (normalizedQr == null) {
+                bankDetails.remove(PdfQrSupport.KEY_PAYMENT_QR);
+            } else {
+                bankDetails.put(PdfQrSupport.KEY_PAYMENT_QR, normalizedQr);
+            }
+        }
+        if (req.signatoryImageDataUrl() != null) {
+            String normalizedSig = PdfQrSupport.normalizeImageDataUrl(req.signatoryImageDataUrl(), "Authorised signatory image");
+            if (normalizedSig == null) {
+                bankDetails.remove(PdfQrSupport.KEY_SIGNATORY_IMAGE);
+            } else {
+                bankDetails.put(PdfQrSupport.KEY_SIGNATORY_IMAGE, normalizedSig);
+            }
+        }
+        if (req.serviceTerms() != null) {
+            Map<String, ServiceTermsTemplate> cleaned = sanitizeServiceTerms(req.serviceTerms());
+            if (cleaned.isEmpty()) {
+                bankDetails.remove(PdfQrSupport.KEY_SERVICE_TERMS);
+            } else {
+                try {
+                    bankDetails.put(PdfQrSupport.KEY_SERVICE_TERMS, objectMapper.writeValueAsString(cleaned));
+                } catch (Exception ex) {
+                    throw new IllegalStateException("Failed to serialize service terms", ex);
+                }
+            }
+        }
+        settings.setBankDetailsJson(bankDetails);
         settings.setQuoteValidityDays(req.quoteValidityDays());
         settings.setAdvancePct(req.advancePct());
         settings.setBalancePct(req.balancePct());
@@ -140,6 +191,7 @@ public class CompanySettingsService {
     }
 
     private CompanySettingsDto toDto(CompanyEntity c, CompanySettingsEntity s) {
+        Map<String, String> bank = s.getBankDetailsJson() != null ? s.getBankDetailsJson() : Map.of();
         return new CompanySettingsDto(
                 c.getId(),
                 c.getCode(),
@@ -153,6 +205,9 @@ public class CompanySettingsService {
                 s.getUpiId(),
                 s.getDefaultTermsText(),
                 s.getDefaultPaymentTermsText(),
+                bank.get(PdfQrSupport.KEY_PAYMENT_QR),
+                bank.get(PdfQrSupport.KEY_SIGNATORY_IMAGE),
+                parseServiceTerms(bank.get(PdfQrSupport.KEY_SERVICE_TERMS)),
                 s.getQuoteValidityDays(),
                 s.getAdvancePct(),
                 s.getBalancePct(),
@@ -163,6 +218,37 @@ public class CompanySettingsService {
                 s.getVersion() == null ? 0L : s.getVersion(),
                 s.getUpdatedAt()
         );
+    }
+
+    private Map<String, ServiceTermsTemplate> parseServiceTerms(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, ServiceTermsTemplate> parsed = objectMapper.readValue(json, new TypeReference<>() {});
+            return parsed != null ? parsed : Map.of();
+        } catch (Exception ex) {
+            return Map.of();
+        }
+    }
+
+    private Map<String, ServiceTermsTemplate> sanitizeServiceTerms(Map<String, ServiceTermsTemplate> raw) {
+        Map<String, ServiceTermsTemplate> out = new LinkedHashMap<>();
+        raw.forEach((key, value) -> {
+            if (key == null || key.isBlank() || value == null) {
+                return;
+            }
+            String k = key.trim();
+            if (k.length() > 160) {
+                k = k.substring(0, 160);
+            }
+            String t = blankToNull(value.termsText());
+            String pt = blankToNull(value.paymentTermsText());
+            if (t != null || pt != null) {
+                out.put(k, new ServiceTermsTemplate(t, pt));
+            }
+        });
+        return out;
     }
 
     private String blankToNull(String val) {

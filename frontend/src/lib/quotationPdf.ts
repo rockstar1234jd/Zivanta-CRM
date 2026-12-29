@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ClientRecord, CompanySettings, QuotationRecord } from '../types/models';
+import { generateUpiQrDataUrl } from './imageUtils';
 
 async function loadFontBase64(url: string): Promise<string | null> {
   try {
@@ -19,13 +20,38 @@ async function loadFontBase64(url: string): Promise<string | null> {
   }
 }
 
+function imageFormatFromDataUrl(dataUrl: string): 'PNG' | 'JPEG' {
+  return dataUrl.toLowerCase().includes('image/jpeg') ? 'JPEG' : 'PNG';
+}
+
+async function getImageDimensions(dataUrl: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () =>
+      resolve({ width: img.naturalWidth || 120, height: img.naturalHeight || 50 });
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 export async function generateDraftQuotationPdf(params: {
   quotation: QuotationRecord;
   client?: ClientRecord | null;
   settings?: CompanySettings | null;
   companyName: string;
+  includeSignatory?: boolean;
+  paymentQrOverrideDataUrl?: string | null;
+  signatoryOverrideDataUrl?: string | null;
 }): Promise<Blob> {
-  const { quotation, client, settings, companyName } = params;
+  const {
+    quotation,
+    client,
+    settings,
+    companyName,
+    includeSignatory = true,
+    paymentQrOverrideDataUrl,
+    signatoryOverrideDataUrl
+  } = params;
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 
   const [regB64, boldB64] = await Promise.all([
@@ -160,18 +186,55 @@ export async function generateDraftQuotationPdf(params: {
   const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 360;
   const sumY = finalY + 18;
 
-  // Left Payment Summary
+  // Resolve Payment QR (uploaded image OR auto-generated UPI QR)
+  const resolvedQrDataUrl =
+    paymentQrOverrideDataUrl ||
+    settings?.paymentQrDataUrl ||
+    (await generateUpiQrDataUrl(
+      settings?.upiId,
+      settings?.legalName || companyName,
+      quotation.advanceAmount
+    ));
+
+  // Left Payment Summary + QR
   doc.setDrawColor(181, 138, 56);
-  doc.rect(40, sumY, 270, 82);
+  doc.rect(40, sumY, 270, 96);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(9);
-  doc.text('Payment Schedule Summary', 48, sumY + 16);
+  doc.text('Payment & Schedule Summary', 48, sumY + 16);
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.2);
-  doc.text(`Advance Payable (70%): ${currencyPrefix}${quotation.advanceAmount}`, 48, sumY + 34);
-  doc.text(`Balance on Completion (30%): ${currencyPrefix}${quotation.balanceAmount}`, 48, sumY + 48);
+  doc.setFontSize(8);
+  const payTextWidth = resolvedQrDataUrl ? 175 : 254;
+  doc.text(`Advance Payable (70%): ${currencyPrefix}${quotation.advanceAmount}`, 48, sumY + 34, {
+    maxWidth: payTextWidth
+  });
+  doc.text(
+    `Balance on Completion (30%): ${currencyPrefix}${quotation.balanceAmount}`,
+    48,
+    sumY + 50,
+    { maxWidth: payTextWidth }
+  );
   if (settings?.upiId) {
-    doc.text(`UPI ID: ${settings.upiId}`, 48, sumY + 62);
+    doc.text(`UPI ID: ${settings.upiId}`, 48, sumY + 66, { maxWidth: payTextWidth });
+  }
+  if (resolvedQrDataUrl) {
+    try {
+      doc.addImage(
+        resolvedQrDataUrl,
+        imageFormatFromDataUrl(resolvedQrDataUrl),
+        232,
+        sumY + 12,
+        66,
+        66
+      );
+      doc.setFont(fontFamily, 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Scan to Pay', 265, sumY + 87, { align: 'center' });
+      doc.setTextColor(16, 28, 44);
+    } catch {
+      // Skip invalid QR image gracefully
+    }
   }
 
   // Right Totals Box
@@ -199,26 +262,77 @@ export async function generateDraftQuotationPdf(params: {
     doc.text(v, 545, ry2, { align: 'right' });
   });
 
-  // Terms
-  let termsY = sumY + 130;
+  // Authorised Signatory (Image for Digital PDF; Blank space for Physical Print)
+  const signatoryDataUrl = includeSignatory
+    ? signatoryOverrideDataUrl || settings?.signatoryImageDataUrl || null
+    : null;
+
+  let termsY = sumY + 126;
+  if (signatoryDataUrl) {
+    const dims = await getImageDimensions(signatoryDataUrl);
+    const maxW = 126;
+    const maxH = 44;
+    let drawW = maxW;
+    let drawH = maxH;
+    if (dims && dims.width > 0 && dims.height > 0) {
+      const ratio = Math.min(maxW / dims.width, maxH / dims.height);
+      drawW = Math.max(24, dims.width * ratio);
+      drawH = Math.max(16, dims.height * ratio);
+    }
+    try {
+      doc.addImage(
+        signatoryDataUrl,
+        imageFormatFromDataUrl(signatoryDataUrl),
+        555 - drawW,
+        termsY - drawH + 4,
+        drawW,
+        drawH
+      );
+    } catch {
+      // Fall back to blank signatory area if decode fails
+    }
+    termsY += 16;
+  } else {
+    // Blank vertical space above Authorised Signatory for manual stamp/signature on printouts
+    termsY += 34;
+  }
+
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(9);
+  doc.setTextColor(16, 28, 44);
   doc.text('Authorised Signatory', 555, termsY, { align: 'right' });
   termsY += 20;
 
   if (quotation.termsSnapshot) {
+    if (termsY > 740) {
+      doc.addPage();
+      termsY = 48;
+    }
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(9);
     doc.setTextColor(181, 138, 56);
     doc.text('Terms & Conditions', 40, termsY);
     termsY += 12;
     doc.setFont(fontFamily, 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
-    const lines = doc.splitTextToSize(quotation.termsSnapshot, 515);
-    doc.text(lines, 40, termsY);
-    termsY += lines.length * 10 + 10;
+    const lines = doc.splitTextToSize(quotation.termsSnapshot, 515) as string[];
+    for (const line of lines) {
+      if (termsY > 790) {
+        doc.addPage();
+        termsY = 48;
+      }
+      doc.text(line, 40, termsY);
+      termsY += 10.5;
+    }
+    termsY += 8;
   }
 
-  if (quotation.paymentTermsSnapshot && termsY < 760) {
+  if (quotation.paymentTermsSnapshot) {
+    if (termsY > 740) {
+      doc.addPage();
+      termsY = 48;
+    }
     doc.setFont(fontFamily, 'bold');
     doc.setFontSize(9);
     doc.setTextColor(181, 138, 56);
@@ -227,8 +341,15 @@ export async function generateDraftQuotationPdf(params: {
     doc.setFont(fontFamily, 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
-    const lines = doc.splitTextToSize(quotation.paymentTermsSnapshot, 515);
-    doc.text(lines, 40, termsY);
+    const lines = doc.splitTextToSize(quotation.paymentTermsSnapshot, 515) as string[];
+    for (const line of lines) {
+      if (termsY > 790) {
+        doc.addPage();
+        termsY = 48;
+      }
+      doc.text(line, 40, termsY);
+      termsY += 10.5;
+    }
   }
 
   return doc.output('blob');

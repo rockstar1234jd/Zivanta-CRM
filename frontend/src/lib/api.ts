@@ -180,7 +180,8 @@ export const quotationsApi = {
       method: 'POST',
       body: JSON.stringify(payload ?? {})
     }),
-  pdfUrl: (id: string) => apiUrl(`/api/v1/quotations/${id}/pdf`)
+  pdfUrl: (id: string, includeSignatory = true) =>
+    apiUrl(`/api/v1/quotations/${id}/pdf?includeSignatory=${includeSignatory}`)
 };
 
 export const workOrdersApi = {

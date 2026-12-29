@@ -199,6 +199,13 @@ export async function updateQuotationDraftOffline(
       .equals(quotationId)
       .filter((o) => o.entityType === 'QUOTATION' && o.action === 'CREATE' && o.state === 'PENDING')
       .first();
+    const syncingCreate = pendingCreate
+      ? undefined
+      : await db.outbox
+          .where('entityId')
+          .equals(quotationId)
+          .filter((o) => o.entityType === 'QUOTATION' && o.action === 'CREATE' && o.state === 'SYNCING')
+          .first();
 
     await db.quotations.put(updated);
     if (pendingCreate) {
@@ -210,7 +217,7 @@ export async function updateQuotationDraftOffline(
         entityId: quotationId,
         action: 'UPDATE',
         baseVersion: existing.version,
-        dependsOn: [],
+        dependsOn: syncingCreate ? [syncingCreate.operationId] : [],
         payload,
         createdAt: now,
         attemptCount: 0,

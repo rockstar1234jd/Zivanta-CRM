@@ -145,7 +145,7 @@ public class SyncService {
 
     @Transactional(readOnly = true)
     public SyncPullResponse pull(UUID companyId, long cursor, int limit) {
-        int clamped = Math.min(Math.max(limit, 1), 200);
+        int clamped = Math.min(Math.max(limit, 1), 500);
         List<ChangeFeedEntity> rows = changeFeedRepository
                 .findByCompanyIdAndCompanyChangeSeqGreaterThanOrderByCompanyChangeSeqAsc(
                         companyId, Math.max(cursor, 0L), PageRequest.of(0, clamped + 1));

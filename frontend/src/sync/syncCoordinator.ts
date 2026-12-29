@@ -59,13 +59,6 @@ interface SyncPullResponse {
   serverTime: string;
 }
 
-interface SyncServerStatus {
-  reachable: boolean;
-  companyId: string;
-  latestCursor: number;
-  serverTime: string;
-}
-
 async function getOrCreateDeviceId(db: ZivantaTenantDb): Promise<string> {
   const existing = await db.syncMeta.get('deviceId');
   if (existing && typeof existing.value === 'string') {
@@ -201,6 +194,14 @@ export class SyncCoordinator {
           nextIncludeFailed = this.pendingIncludeFailed;
           this.resyncRequested = false;
           this.pendingIncludeFailed = false;
+          if (!nextIncludeFailed) {
+            const pendingCount =
+              (await this.db.outbox.filter((o) => o.state === 'PENDING').count()) +
+              (await this.db.attachmentsQueue.filter((a) => a.state === 'PENDING').count());
+            if (pendingCount === 0) {
+              break;
+            }
+          }
         }
       } finally {
         this.running = false;
@@ -220,25 +221,6 @@ export class SyncCoordinator {
     }
 
     this.emit({ phase: 'SYNCING', lastError: null });
-    try {
-      await apiRequest<SyncServerStatus>('/api/v1/sync/status');
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        this.emit({
-          phase: 'AUTH_EXPIRED',
-          reachable: true,
-          lastError: 'Session expired. Re-authenticate online to sync queued changes.'
-        });
-        return;
-      }
-      this.emit({
-        phase: 'OFFLINE',
-        reachable: false,
-        lastError: 'Server unreachable — working offline'
-      });
-      this.scheduleRetry();
-      return;
-    }
 
     try {
       await this.pushQueuedAttachments(includeFailed);
@@ -269,6 +251,15 @@ export class SyncCoordinator {
           reachable: true,
           lastError: 'Session expired. Re-authenticate online to resume sync.'
         });
+        return;
+      }
+      if (err instanceof TypeError || !navigator.onLine) {
+        this.emit({
+          phase: 'OFFLINE',
+          reachable: false,
+          lastError: 'Server unreachable — working offline'
+        });
+        this.scheduleRetry();
         return;
       }
       const message = err instanceof Error ? err.message : 'Sync failed';
@@ -450,10 +441,29 @@ export class SyncCoordinator {
       async () => {
         for (const res of response.results) {
           if (res.status === 'APPLIED') {
-            if (res.canonicalEntity) {
-              await this.putSyncedEntity(res.entityType, res.canonicalEntity);
-            }
             await this.db.outbox.delete(res.operationId);
+            const remainingOps = await this.db.outbox
+              .where('entityId')
+              .equals(res.entityId)
+              .filter((o) => ['PENDING', 'SYNCING', 'CONFLICT'].includes(o.state))
+              .toArray();
+            if (remainingOps.length === 0) {
+              if (res.canonicalEntity) {
+                await this.putSyncedEntity(res.entityType, res.canonicalEntity);
+              }
+            } else if (
+              res.canonicalEntity &&
+              typeof res.canonicalEntity.version === 'number'
+            ) {
+              const latestVersion = res.canonicalEntity.version;
+              for (const nextOp of remainingOps) {
+                if (nextOp.state === 'PENDING' && nextOp.action === 'UPDATE') {
+                  await this.db.outbox.update(nextOp.operationId, {
+                    baseVersion: latestVersion
+                  });
+                }
+              }
+            }
           } else if (res.status === 'CONFLICT') {
             const op = await this.db.outbox.get(res.operationId);
             await this.db.outbox.update(res.operationId, {
@@ -494,7 +504,7 @@ export class SyncCoordinator {
 
     while (hasMore) {
       const pull = await apiRequest<SyncPullResponse>(
-        `/api/v1/sync/pull?cursor=${cursor}&limit=200`
+        `/api/v1/sync/pull?cursor=${cursor}&limit=500`
       );
 
       await this.db.transaction(

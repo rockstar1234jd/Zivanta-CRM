@@ -218,8 +218,12 @@ public class QuotationService {
         q.setSiteVisitTaxable(svTaxable);
         applyComputedTotals(q, computed);
         q.setPreparedByName(blankToNull(req.preparedByName()));
-        if (hasText(req.termsSnapshot())) q.setTermsSnapshot(req.termsSnapshot().trim());
-        if (hasText(req.paymentTermsSnapshot())) q.setPaymentTermsSnapshot(req.paymentTermsSnapshot().trim());
+        if (req.termsSnapshot() != null) {
+            q.setTermsSnapshot(blankToNull(req.termsSnapshot()));
+        }
+        if (req.paymentTermsSnapshot() != null) {
+            q.setPaymentTermsSnapshot(blankToNull(req.paymentTermsSnapshot()));
+        }
         q.setNotes(blankToNull(req.notes()));
         q.setUpdatedAt(Instant.now());
 
@@ -470,7 +474,10 @@ public class QuotationService {
         companySnap.put("email", settings.getEmail());
         companySnap.put("phone", settings.getPhone());
         companySnap.put("upiId", settings.getUpiId());
-        companySnap.put("bankDetails", settings.getBankDetailsJson());
+        Map<String, String> bankDetails = settings.getBankDetailsJson() != null ? settings.getBankDetailsJson() : Map.of();
+        companySnap.put("paymentQrDataUrl", bankDetails.get("paymentQrDataUrl"));
+        companySnap.put("signatoryImageDataUrl", bankDetails.get("signatoryImageDataUrl"));
+        companySnap.put("bankDetails", bankDetails);
 
         Map<String, Object> clientSnap = new LinkedHashMap<>();
         clientSnap.put("id", client.id().toString());

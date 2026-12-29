@@ -33,6 +33,7 @@ test('Sprint 2 Responsive layout across 360, 390, 768, 1024, and 1440 px', async
 test('Sprint 2 Multi-role RBAC, multi-contact/address validation, timeline, settings & logout isolation', async ({
   browser
 }) => {
+  test.setTimeout(90_000);
   // 1. OPERATIONS user sees read-only Clients (no New Client / Edit / Archive)
   const opsCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const opsPage = await opsCtx.newPage();

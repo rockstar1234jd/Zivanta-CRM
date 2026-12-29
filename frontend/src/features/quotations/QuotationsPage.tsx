@@ -7,23 +7,37 @@ import {
   Download,
   Edit3,
   FileCheck2,
+  FileSpreadsheet,
+  ImagePlus,
+  Mail,
+  MessageCircle,
   Plus,
+  Printer,
+  QrCode,
   Search,
   Trash2,
+  Upload,
   WifiOff,
   XCircle
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ApiError, quotationsApi } from '../../lib/api';
+import { ApiError, quotationsApi, settingsApi } from '../../lib/api';
+import { downloadSampleItemsExcel, parseQuotationItemsFile } from '../../lib/excelItems';
+import { fileToNormalizedPngDataUrl, generateUpiQrDataUrl } from '../../lib/imageUtils';
 import { calculateQuotationTotals, type QuoteLineInput } from '../../lib/quotationCalc';
 import { generateDraftQuotationPdf } from '../../lib/quotationPdf';
 import {
   createQuotationDraftOffline,
   updateQuotationDraftOffline
 } from '../../offline/quotationRepo';
-import type { QuotationRecord, QuotationStatus, TaxMode } from '../../types/models';
+import type {
+  CompanySettings,
+  QuotationRecord,
+  QuotationStatus,
+  TaxMode
+} from '../../types/models';
 
 const STATUS_STYLE: Record<QuotationStatus, string> = {
   DRAFT: 'bg-slate-100 text-slate-800 border-slate-300',
@@ -45,6 +59,28 @@ const DEFAULT_PAYMENT_TERMS = `1. 70% Advance payment against Quotation.
 2. 30% payment after site completion.
 3. Any additional modifications or revisions beyond the agreed scope will be charged separately.
 4. Any additional site visit charges arising from client-side delays shall be borne by the client.`;
+
+const COMMON_SERVICES = [
+  'Instrument Calibration',
+  'Annual Maintenance Contract',
+  'HVAC Validation',
+  'Cleanroom Qualification',
+  'Supply & Installation'
+];
+
+function resolveServiceDefaults(
+  service: string,
+  settings?: CompanySettings | null
+): { termsText: string; paymentTermsText: string } {
+  const target = service.trim().toLowerCase();
+  const entries = Object.entries(settings?.serviceTerms ?? {});
+  const matched = entries.find(([k]) => k.trim().toLowerCase() === target)?.[1];
+  return {
+    termsText: matched?.termsText?.trim() || settings?.defaultTermsText || DEFAULT_TERMS,
+    paymentTermsText:
+      matched?.paymentTermsText?.trim() || settings?.defaultPaymentTermsText || DEFAULT_PAYMENT_TERMS
+  };
+}
 
 function addDaysIso(isoDate: string, days: number): string {
   const dt = new Date(`${isoDate}T00:00:00`);
@@ -84,7 +120,22 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
   const [busyAction, setBusyAction] = useState(false);
   const [confirmIssueOpen, setConfirmIssueOpen] = useState(false);
 
+  const [termsCustomized, setTermsCustomized] = useState(false);
+  const [saveTermsForService, setSaveTermsForService] = useState(false);
+  const [excelAppendMode, setExcelAppendMode] = useState(false);
+  const [excelImportMsg, setExcelImportMsg] = useState<string | null>(null);
+
+  const [editingDetailTerms, setEditingDetailTerms] = useState(false);
+  const [detailTermsDraft, setDetailTermsDraft] = useState('');
+  const [detailPaymentTermsDraft, setDetailPaymentTermsDraft] = useState('');
+  const [saveDetailTermsToService, setSaveDetailTermsToService] = useState(false);
+
+  const [localQrOverride, setLocalQrOverride] = useState<string | null>(null);
+  const [localSignatoryOverride, setLocalSignatoryOverride] = useState<string | null>(null);
+  const [autoUpiQrDataUrl, setAutoUpiQrDataUrl] = useState<string | null>(null);
+
   const canWrite = Boolean(user?.roles.includes('ADMIN') || user?.roles.includes('SALES'));
+  const isAdmin = Boolean(user?.roles.includes('ADMIN'));
 
   const clients =
     useLiveQuery(
@@ -119,6 +170,57 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
     [clients, selectedQuote]
   );
 
+  useEffect(() => {
+    if (!user) return;
+    try {
+      setLocalQrOverride(localStorage.getItem(`zivanta_local_qr_${user.companyId}`));
+      setLocalSignatoryOverride(localStorage.getItem(`zivanta_local_sig_${user.companyId}`));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [user]);
+
+  useEffect(() => {
+    let active = true;
+    const effectiveCustomQr = localQrOverride || settings?.paymentQrDataUrl;
+    if (effectiveCustomQr || !settings?.upiId) {
+      setAutoUpiQrDataUrl(null);
+      return;
+    }
+    void generateUpiQrDataUrl(
+      settings.upiId,
+      settings.legalName || user?.companyName,
+      selectedQuote?.advanceAmount
+    ).then((url) => {
+      if (active) setAutoUpiQrDataUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    localQrOverride,
+    settings?.paymentQrDataUrl,
+    settings?.upiId,
+    settings?.legalName,
+    user?.companyName,
+    selectedQuote?.advanceAmount
+  ]);
+
+  useEffect(() => {
+    setEditingDetailTerms(false);
+  }, [selectedId]);
+
+  const effectivePaymentQr =
+    localQrOverride || settings?.paymentQrDataUrl || autoUpiQrDataUrl || null;
+  const effectiveSignatoryImage =
+    localSignatoryOverride || settings?.signatoryImageDataUrl || null;
+
+  const serviceOptions = useMemo(() => {
+    const set = new Set(COMMON_SERVICES);
+    Object.keys(settings?.serviceTerms ?? {}).forEach((k) => set.add(k));
+    return Array.from(set);
+  }, [settings?.serviceTerms]);
+
   const liveTotals = useMemo(() => {
     try {
       return calculateQuotationTotals({
@@ -150,9 +252,11 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
 
   const openNewBuilder = () => {
     const today = new Date().toISOString().slice(0, 10);
+    const defaultSvc = 'Instrument Calibration';
+    const resolved = resolveServiceDefaults(defaultSvc, settings);
     setEditingQuote(null);
     setClientId(clients[0]?.id ?? '');
-    setServiceTitle('Instrument Calibration');
+    setServiceTitle(defaultSvc);
     setQuoteDate(today);
     setValidTill(addDaysIso(today, settings?.quoteValidityDays ?? 30));
     setTaxMode('INTRA_STATE');
@@ -160,8 +264,11 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
     setDiscountAmount('0.00');
     setSiteVisitCharges('0.00');
     setPreparedByName(user?.fullName ?? '');
-    setTermsSnapshot(settings?.defaultTermsText || DEFAULT_TERMS);
-    setPaymentTermsSnapshot(settings?.defaultPaymentTermsText || DEFAULT_PAYMENT_TERMS);
+    setTermsSnapshot(resolved.termsText);
+    setPaymentTermsSnapshot(resolved.paymentTermsText);
+    setTermsCustomized(false);
+    setSaveTermsForService(false);
+    setExcelImportMsg(null);
     setNotes('');
     setItems([
       { description: '', hsnSac: '', qty: '1', unit: 'NOS', unitRate: '450.00', gstRate: '18' }
@@ -183,6 +290,9 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
     setPreparedByName(quote.preparedByName ?? '');
     setTermsSnapshot(quote.termsSnapshot ?? DEFAULT_TERMS);
     setPaymentTermsSnapshot(quote.paymentTermsSnapshot ?? DEFAULT_PAYMENT_TERMS);
+    setTermsCustomized(true);
+    setSaveTermsForService(false);
+    setExcelImportMsg(null);
     setNotes(quote.notes ?? '');
     setItems(
       quote.items.map((i) => ({
@@ -249,11 +359,209 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
       ? await updateQuotationDraftOffline(db, editingQuote.id, input, settings)
       : await createQuotationDraftOffline(db, user.companyId, input, settings);
 
+    if (saveTermsForService && isAdmin && !offlineMode && settings) {
+      try {
+        const nextServiceTerms = {
+          ...(settings.serviceTerms ?? {}),
+          [serviceTitle.trim()]: {
+            termsText: termsSnapshot.trim(),
+            paymentTermsText: paymentTermsSnapshot.trim()
+          }
+        };
+        const updatedSettings = await persistCompanySettingsPatch({
+          serviceTerms: nextServiceTerms
+        });
+        if (updatedSettings) {
+          setActionMsg('Draft and service-wise terms saved. Syncing...');
+        }
+      } catch {
+        // Non-fatal: draft was still saved
+      }
+    }
+
     setShowBuilder(false);
     setSelectedId(saved.id);
     setActionMsg('Draft saved locally. Syncing with server...');
     setActionErr(null);
     void coordinator?.syncNow();
+  };
+
+  const persistCompanySettingsPatch = async (
+    patch: Partial<Pick<CompanySettings, 'paymentQrDataUrl' | 'signatoryImageDataUrl' | 'serviceTerms'>>
+  ): Promise<CompanySettings | null> => {
+    if (!settings || !isAdmin || offlineMode || !db) return null;
+    const latest = await settingsApi.get().catch(() => settings);
+    const updated = await settingsApi.update({
+      version: latest.version,
+      legalName: latest.legalName,
+      tradeName: latest.tradeName ?? '',
+      gstin: latest.gstin ?? '',
+      stateCode: latest.stateCode ?? '',
+      addressLine: latest.addressLine ?? '',
+      email: latest.email ?? '',
+      phone: latest.phone ?? '',
+      upiId: latest.upiId ?? '',
+      defaultTermsText: latest.defaultTermsText ?? '',
+      defaultPaymentTermsText: latest.defaultPaymentTermsText ?? '',
+      paymentQrDataUrl: patch.paymentQrDataUrl ?? latest.paymentQrDataUrl ?? '',
+      signatoryImageDataUrl: patch.signatoryImageDataUrl ?? latest.signatoryImageDataUrl ?? '',
+      serviceTerms: patch.serviceTerms ?? latest.serviceTerms ?? {},
+      quoteValidityDays: Number(latest.quoteValidityDays),
+      advancePct: Number(latest.advancePct),
+      balancePct: Number(latest.balancePct),
+      fyStartMonth: Number(latest.fyStartMonth),
+      siteVisitTaxable: latest.siteVisitTaxable,
+      roundingMode: latest.roundingMode,
+      offlineSessionTtlHours: Number(latest.offlineSessionTtlHours)
+    });
+    await db.companySettings.put(updated);
+    return updated;
+  };
+
+  const handleExcelUpload = async (file: File) => {
+    setFormError(null);
+    setExcelImportMsg(null);
+    try {
+      const result = await parseQuotationItemsFile(file);
+      const hasOnlyBlankRow =
+        items.length === 1 && items[0].description.trim() === '' && Number(items[0].qty) === 1;
+      if (excelAppendMode && !hasOnlyBlankRow) {
+        setItems((prev) => [...prev, ...result.items]);
+      } else {
+        setItems(result.items);
+      }
+      setExcelImportMsg(
+        `Imported ${result.items.length} item(s) from ${file.name}${
+          result.skippedRows > 0 ? ` (${result.skippedRows} blank row(s) skipped)` : ''
+        }.`
+      );
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to parse Excel / CSV file.');
+    }
+  };
+
+  const handleAttachSignatoryImage = async (file: File) => {
+    if (!user) return;
+    setActionErr(null);
+    setActionMsg(null);
+    try {
+      const dataUrl = await fileToNormalizedPngDataUrl(file, 480);
+      localStorage.setItem(`zivanta_local_sig_${user.companyId}`, dataUrl);
+      setLocalSignatoryOverride(dataUrl);
+      if (isAdmin && !offlineMode && settings) {
+        setActionMsg(
+          'Signature & Stamp attached. Syncing to Company Settings for Digital PDFs (WhatsApp / Email)...'
+        );
+        await persistCompanySettingsPatch({ signatoryImageDataUrl: dataUrl });
+        localStorage.removeItem(`zivanta_local_sig_${user.companyId}`);
+        setLocalSignatoryOverride(null);
+        setActionMsg(
+          'Signature & Stamp image saved for Digital PDFs (WhatsApp / Email). Physical prints keep Authorised Signatory blank.'
+        );
+      } else {
+        setActionMsg(
+          'Signature & Stamp attached on this device for Digital PDFs (WhatsApp / Email). Physical prints keep Authorised Signatory blank.'
+        );
+      }
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : 'Failed to attach signature/stamp image.');
+    }
+  };
+
+  const handleRemoveSignatoryImage = async () => {
+    if (!user) return;
+    setActionErr(null);
+    setActionMsg(null);
+    try {
+      localStorage.removeItem(`zivanta_local_sig_${user.companyId}`);
+      setLocalSignatoryOverride(null);
+      if (isAdmin && !offlineMode && settings) {
+        await persistCompanySettingsPatch({ signatoryImageDataUrl: '' });
+      }
+      setActionMsg('Authorised Signatory image cleared.');
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : 'Could not remove signatory image.');
+    }
+  };
+
+  const handleAttachQrImage = async (file: File) => {
+    if (!user) return;
+    setActionErr(null);
+    setActionMsg(null);
+    try {
+      const dataUrl = await fileToNormalizedPngDataUrl(file, 420);
+      localStorage.setItem(`zivanta_local_qr_${user.companyId}`, dataUrl);
+      setLocalQrOverride(dataUrl);
+      if (isAdmin && !offlineMode && settings) {
+        setActionMsg('Payment QR attached. Syncing to Company Settings...');
+        await persistCompanySettingsPatch({ paymentQrDataUrl: dataUrl });
+        localStorage.removeItem(`zivanta_local_qr_${user.companyId}`);
+        setLocalQrOverride(null);
+        setActionMsg('Payment QR updated in Company Settings and attached to quotations.');
+      } else {
+        setActionMsg('Payment QR attached locally on this device.');
+      }
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : 'Failed to attach Payment QR image.');
+    }
+  };
+
+  const handleSaveDetailTerms = async (quote: QuotationRecord) => {
+    if (!db || quote.status !== 'DRAFT') return;
+    setBusyAction(true);
+    setActionErr(null);
+    setActionMsg(null);
+    try {
+      const updatedQuote = await updateQuotationDraftOffline(
+        db,
+        quote.id,
+        {
+          clientId: quote.clientId,
+          clientName: quote.clientName,
+          serviceTitle: quote.serviceTitle,
+          quoteDate: quote.quoteDate,
+          validTill: quote.validTill,
+          taxMode: quote.taxMode,
+          siteVisitTaxable: quote.siteVisitTaxable,
+          discountAmount: quote.discountAmount,
+          siteVisitCharges: quote.siteVisitCharges,
+          preparedByName: quote.preparedByName ?? undefined,
+          termsSnapshot: detailTermsDraft,
+          paymentTermsSnapshot: detailPaymentTermsDraft,
+          notes: quote.notes ?? undefined,
+          items: quote.items.map((i) => ({
+            description: i.description,
+            hsnSac: i.hsnSac ?? '',
+            qty: String(Number(i.qty)),
+            unit: i.unit,
+            unitRate: i.unitRate,
+            gstRate: String(Number(i.gstRate))
+          }))
+        },
+        settings
+      );
+
+      if (saveDetailTermsToService && isAdmin && !offlineMode && settings) {
+        await persistCompanySettingsPatch({
+          serviceTerms: {
+            ...(settings.serviceTerms ?? {}),
+            [quote.serviceTitle.trim()]: {
+              termsText: detailTermsDraft.trim(),
+              paymentTermsText: detailPaymentTermsDraft.trim()
+            }
+          }
+        });
+      }
+
+      setSelectedId(updatedQuote.id);
+      setEditingDetailTerms(false);
+      setActionMsg('Terms & Conditions and Payment Terms updated.');
+      void coordinator?.syncNow();
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : 'Failed to update terms.');
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   const runOnlineLifecycle = async (fn: () => Promise<QuotationRecord>, okMsg: string) => {
@@ -274,24 +582,64 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
     }
   };
 
-  const handleDownloadPdf = async (quote: QuotationRecord) => {
+  const handleDownloadPdf = async (quote: QuotationRecord, includeSignatory = true) => {
     if (!user) return;
-    if (quote.status !== 'DRAFT' && !offlineMode && quote.syncState === 'SYNCED') {
-      window.open(quotationsApi.pdfUrl(quote.id), '_blank', 'noopener,noreferrer');
+    const hasLocalOnlyMedia = Boolean(localQrOverride || (includeSignatory && localSignatoryOverride));
+    if (
+      quote.status !== 'DRAFT' &&
+      !offlineMode &&
+      quote.syncState === 'SYNCED' &&
+      !hasLocalOnlyMedia
+    ) {
+      window.open(quotationsApi.pdfUrl(quote.id, includeSignatory), '_blank', 'noopener,noreferrer');
       return;
     }
     const blob = await generateDraftQuotationPdf({
       quotation: quote,
       client: selectedClient,
       settings,
-      companyName: user.companyName
+      companyName: user.companyName,
+      includeSignatory,
+      paymentQrOverrideDataUrl: localQrOverride,
+      signatoryOverrideDataUrl: localSignatoryOverride
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${quote.quoteNumber || `DRAFT-${quote.id.slice(0, 8)}`}.pdf`;
+    const suffix = includeSignatory ? 'Digital' : 'PrintBlank';
+    a.download = `${quote.quoteNumber || `DRAFT-${quote.id.slice(0, 8)}`}-${suffix}.pdf`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const buildShareText = (quote: QuotationRecord) => {
+    const num = quote.quoteNumber || `DRAFT-${quote.id.slice(0, 8).toUpperCase()}`;
+    return `Hello ${selectedClient?.contacts?.[0]?.name || quote.clientName},\nPlease find attached Quotation ${num} for ${quote.serviceTitle}.\nTotal Amount: INR ${quote.totalAmount} (Advance 70%: INR ${quote.advanceAmount}).\nValid Till: ${quote.validTill}.\nRegards,\n${settings?.legalName || user?.companyName || 'Zivanta CRM'}`;
+  };
+
+  const handleShareWhatsApp = async (quote: QuotationRecord) => {
+    await handleDownloadPdf(quote, true);
+    const rawPhone = selectedClient?.contacts?.[0]?.phone ?? '';
+    const digits = rawPhone.replace(/[^\d]/g, '');
+    const waPhone = digits.length === 10 ? `91${digits}` : digits;
+    const msg = encodeURIComponent(buildShareText(quote));
+    const url = waPhone ? `https://wa.me/${waPhone}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setActionMsg(
+      'Digital PDF (with Payment QR & Signature) downloaded — attach the downloaded PDF in the WhatsApp chat window.'
+    );
+  };
+
+  const handleShareEmail = async (quote: QuotationRecord) => {
+    await handleDownloadPdf(quote, true);
+    const email = selectedClient?.contacts?.[0]?.email ?? '';
+    const num = quote.quoteNumber || `DRAFT-${quote.id.slice(0, 8).toUpperCase()}`;
+    const subject = encodeURIComponent(`Quotation ${num} — ${quote.serviceTitle}`);
+    const body = encodeURIComponent(buildShareText(quote));
+    window.location.href = `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+    setActionMsg(
+      'Digital PDF (with Payment QR & Signature) downloaded — attach the PDF file to your email draft.'
+    );
   };
 
   const handleConvertToWorkOrder = async (quote: QuotationRecord) => {
@@ -375,11 +723,25 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
             <label className="block text-xs font-medium text-slate-700">
               Service / Job Title *
               <input
+                list="zivanta-service-titles"
                 value={serviceTitle}
-                onChange={(e) => setServiceTitle(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setServiceTitle(val);
+                  if (!editingQuote && !termsCustomized) {
+                    const resolved = resolveServiceDefaults(val, settings);
+                    setTermsSnapshot(resolved.termsText);
+                    setPaymentTermsSnapshot(resolved.paymentTermsText);
+                  }
+                }}
                 data-testid="quote-service-input"
                 className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
+              <datalist id="zivanta-service-titles">
+                {serviceOptions.map((svc) => (
+                  <option key={svc} value={svc} />
+                ))}
+              </datalist>
             </label>
 
             <label className="block text-xs font-medium text-slate-700">
@@ -429,25 +791,64 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
 
           {/* Line Items */}
           <div className="space-y-2 border-t border-slate-100 pt-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-navy">
                 Line Items ({items.length})
               </h3>
-              <button
-                type="button"
-                onClick={() =>
-                  setItems((prev) => [
-                    ...prev,
-                    { description: '', hsnSac: '', qty: '1', unit: 'NOS', unitRate: '0.00', gstRate: '18' }
-                  ])
-                }
-                data-testid="quote-add-item-btn"
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-xs font-medium hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Item
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={excelAppendMode}
+                    onChange={(e) => setExcelAppendMode(e.target.checked)}
+                  />
+                  Append rows
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void downloadSampleItemsExcel()}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+                  Sample Excel
+                </button>
+                <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-brand-goldDark/50 bg-amber-50/70 px-2.5 text-xs font-semibold text-brand-navy hover:bg-amber-100/70">
+                  <Upload className="h-3.5 w-3.5 text-brand-goldDark" />
+                  Upload Excel / CSV
+                  <input
+                    type="file"
+                    accept=".xlsx,.csv"
+                    className="hidden"
+                    data-testid="quote-excel-upload-input"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleExcelUpload(f);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setItems((prev) => [
+                      ...prev,
+                      { description: '', hsnSac: '', qty: '1', unit: 'NOS', unitRate: '0.00', gstRate: '18' }
+                    ])
+                  }
+                  data-testid="quote-add-item-btn"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-xs font-medium hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Item
+                </button>
+              </div>
             </div>
+
+            {excelImportMsg && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                {excelImportMsg}
+              </div>
+            )}
 
             {items.map((item, idx) => (
               <div
@@ -579,12 +980,33 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
                 />
                 Apply 18% GST to Site Visit Charges
               </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-xs font-semibold text-brand-navy">
+                  Service T&amp;C &amp; Payment Terms ({serviceTitle || 'General'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const resolved = resolveServiceDefaults(serviceTitle, settings);
+                    setTermsSnapshot(resolved.termsText);
+                    setPaymentTermsSnapshot(resolved.paymentTermsText);
+                    setTermsCustomized(false);
+                  }}
+                  className="text-[11px] font-semibold text-brand-goldDark hover:underline"
+                >
+                  Load Service Defaults
+                </button>
+              </div>
               <label className="block text-xs font-medium text-slate-700">
                 Terms & Conditions
                 <textarea
                   rows={3}
                   value={termsSnapshot}
-                  onChange={(e) => setTermsSnapshot(e.target.value)}
+                  onChange={(e) => {
+                    setTermsSnapshot(e.target.value);
+                    setTermsCustomized(true);
+                  }}
+                  data-testid="quote-terms-textarea"
                   className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs"
                 />
               </label>
@@ -593,10 +1015,24 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
                 <textarea
                   rows={3}
                   value={paymentTermsSnapshot}
-                  onChange={(e) => setPaymentTermsSnapshot(e.target.value)}
+                  onChange={(e) => {
+                    setPaymentTermsSnapshot(e.target.value);
+                    setTermsCustomized(true);
+                  }}
+                  data-testid="quote-payment-terms-textarea"
                   className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs"
                 />
               </label>
+              {isAdmin && !offlineMode && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={saveTermsForService}
+                    onChange={(e) => setSaveTermsForService(e.target.checked)}
+                  />
+                  Save T&amp;C &amp; Payment Terms as default template for &ldquo;{serviceTitle || 'Service'}&rdquo;
+                </label>
+              )}
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-brand-ivory p-4 space-y-2 text-sm h-fit">
@@ -699,15 +1135,49 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="no-print flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleDownloadPdf(selectedQuote)}
+                onClick={() => void handleDownloadPdf(selectedQuote, true)}
                 data-testid="quote-download-pdf-btn"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+                title="Downloads PDF including Payment QR and attached Signature / Stamp for WhatsApp or Email"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-brand-navy hover:bg-slate-50"
               >
-                <Download className="h-3.5 w-3.5" />
-                {selectedQuote.status === 'DRAFT' ? 'Draft PDF' : 'Official PDF'}
+                <Download className="h-3.5 w-3.5 text-brand-goldDark" />
+                {selectedQuote.status === 'DRAFT'
+                  ? 'Digital Draft PDF'
+                  : 'Digital PDF (WA / Email)'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdf(selectedQuote, false)}
+                data-testid="quote-print-blank-btn"
+                title="Generates PDF with blank Authorised Signatory area for physical printing & stamp"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print PDF (Blank Signatory)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleShareWhatsApp(selectedQuote)}
+                data-testid="quote-share-wa-btn"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleShareEmail(selectedQuote)}
+                data-testid="quote-share-email-btn"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                Email
               </button>
 
               {canWrite && selectedQuote.status === 'DRAFT' && (
@@ -858,12 +1328,56 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 p-3 text-xs space-y-1">
-              <div className="font-semibold text-brand-navy">Payment Split</div>
-              <div>Advance (70%): ₹ {selectedQuote.advanceAmount}</div>
-              <div>Balance (30%): ₹ {selectedQuote.balanceAmount}</div>
+            {/* Payment Split & Attached Payment QR */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-brand-gold/50 bg-white p-4 text-xs">
+              <div className="space-y-1.5">
+                <div className="font-semibold text-brand-navy">Payment &amp; Schedule Summary</div>
+                <div>Advance (70%): ₹ {selectedQuote.advanceAmount}</div>
+                <div>Balance (30%): ₹ {selectedQuote.balanceAmount}</div>
+                {settings?.upiId && (
+                  <div className="text-[11px] text-brand-muted">UPI ID: {settings.upiId}</div>
+                )}
+                {canWrite && (
+                  <div className="no-print pt-1.5 flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:bg-slate-50">
+                      <QrCode className="h-3.5 w-3.5 text-brand-goldDark" />
+                      <span>{effectivePaymentQr ? 'Change Payment QR' : 'Attach Payment QR'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        data-testid="quote-attach-qr-input"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) void handleAttachQrImage(f);
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {effectivePaymentQr ? (
+                <div className="flex flex-col items-center rounded-lg border border-slate-200 bg-brand-ivory/40 p-2">
+                  <img
+                    src={effectivePaymentQr}
+                    alt="Payment QR Code"
+                    data-testid="quote-payment-qr-img"
+                    className="h-24 w-24 rounded object-contain bg-white"
+                  />
+                  <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                    Scan to Pay
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-center text-[11px] text-brand-muted">
+                  No Payment QR attached yet
+                </div>
+              )}
             </div>
-            <div className="rounded-lg border border-slate-200 bg-brand-ivory p-3 text-xs space-y-1">
+
+            <div className="rounded-xl border border-slate-200 bg-brand-ivory p-4 text-xs space-y-1">
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span>₹ {selectedQuote.subtotalAmount}</span>
@@ -887,6 +1401,193 @@ export function QuotationsPage({ onConverted }: { onConverted?: () => void } = {
                 <span>Total (INR)</span>
                 <span>₹ {selectedQuote.totalAmount}</span>
               </div>
+            </div>
+          </div>
+
+          {/* Authorised Signatory (Digital Image vs Blank Print) & Editable Terms */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* Authorised Signatory Panel */}
+            <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-brand-navy">
+                    Authorised Signatory
+                  </span>
+                  {canWrite && (
+                    <div className="no-print flex items-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:bg-slate-50">
+                        <ImagePlus className="h-3.5 w-3.5 text-brand-goldDark" />
+                        <span>{effectiveSignatoryImage ? 'Change Image' : 'Attach Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          data-testid="quote-attach-signatory-input"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleAttachSignatoryImage(f);
+                          }}
+                        />
+                      </label>
+                      {effectiveSignatoryImage && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveSignatoryImage()}
+                          className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                          title="Remove attached signature/stamp"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <p className="no-print text-[11px] text-brand-muted">
+                  Attach Signature / Stamp for direct WhatsApp or Email sharing. Physical printouts
+                  keep this signatory box blank.
+                </p>
+              </div>
+
+              <div className="mt-4 flex flex-col items-end justify-end rounded-lg border border-dashed border-slate-200 bg-brand-ivory/25 p-3">
+                <div className="flex h-16 w-full items-center justify-end">
+                  {effectiveSignatoryImage ? (
+                    <img
+                      src={effectiveSignatoryImage}
+                      alt="Authorised Signatory Signature and Stamp"
+                      data-testid="quote-signatory-img"
+                      className="print:hidden max-h-14 max-w-[160px] object-contain"
+                    />
+                  ) : (
+                    <span className="no-print text-[11px] text-slate-400">
+                      Blank signing area
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 border-t border-slate-400 pt-1 text-right text-xs font-bold text-brand-navy">
+                  Authorised Signatory
+                </div>
+              </div>
+            </div>
+
+            {/* Terms & Conditions + Payment Terms */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-2 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-navy">
+                    Terms &amp; Payment Terms — {selectedQuote.serviceTitle}
+                  </h3>
+                </div>
+                {canWrite && selectedQuote.status === 'DRAFT' && !editingDetailTerms && (
+                  <button
+                    type="button"
+                    data-testid="quote-edit-terms-btn"
+                    onClick={() => {
+                      setDetailTermsDraft(selectedQuote.termsSnapshot ?? DEFAULT_TERMS);
+                      setDetailPaymentTermsDraft(
+                        selectedQuote.paymentTermsSnapshot ?? DEFAULT_PAYMENT_TERMS
+                      );
+                      setSaveDetailTermsToService(false);
+                      setEditingDetailTerms(true);
+                    }}
+                    className="no-print inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-brand-navy hover:bg-slate-50"
+                  >
+                    <Edit3 className="h-3 w-3 text-brand-goldDark" />
+                    Edit T&amp;C &amp; Payment Terms
+                  </button>
+                )}
+                {canWrite &&
+                  ['SENT', 'REJECTED', 'EXPIRED'].includes(selectedQuote.status) && (
+                    <button
+                      type="button"
+                      disabled={offlineMode || busyAction}
+                      onClick={() =>
+                        void runOnlineLifecycle(
+                          () => quotationsApi.revise(selectedQuote.id),
+                          'Created editable Draft revision so you can update Terms & Payment Terms.'
+                        )
+                      }
+                      className="no-print inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <CopyPlus className="h-3 w-3" />
+                      Revise to Edit Terms
+                    </button>
+                  )}
+              </div>
+
+              {editingDetailTerms ? (
+                <div className="no-print space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-[11px] font-medium text-slate-700">
+                      Terms &amp; Conditions
+                      <textarea
+                        rows={5}
+                        value={detailTermsDraft}
+                        onChange={(e) => setDetailTermsDraft(e.target.value)}
+                        data-testid="quote-detail-terms-textarea"
+                        className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs"
+                      />
+                    </label>
+                    <label className="block text-[11px] font-medium text-slate-700">
+                      Payment Terms
+                      <textarea
+                        rows={5}
+                        value={detailPaymentTermsDraft}
+                        onChange={(e) => setDetailPaymentTermsDraft(e.target.value)}
+                        data-testid="quote-detail-payment-terms-textarea"
+                        className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {isAdmin && !offlineMode ? (
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={saveDetailTermsToService}
+                          onChange={(e) => setSaveDetailTermsToService(e.target.checked)}
+                        />
+                        Also save as default template for &ldquo;{selectedQuote.serviceTitle}&rdquo;
+                      </label>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingDetailTerms(false)}
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        data-testid="quote-save-terms-btn"
+                        onClick={() => void handleSaveDetailTerms(selectedQuote)}
+                        className="rounded-lg bg-brand-navy px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        Save Terms
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <div>
+                    <div className="font-semibold text-brand-goldDark">Terms &amp; Conditions</div>
+                    <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-slate-600">
+                      {selectedQuote.termsSnapshot || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <div className="font-semibold text-brand-goldDark">Payment Terms</div>
+                    <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-slate-600">
+                      {selectedQuote.paymentTermsSnapshot || '—'}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

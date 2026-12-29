@@ -3,6 +3,7 @@ package com.zivanta.crm.billing;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
+import com.lowagie.text.Image;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
@@ -20,6 +21,7 @@ import com.zivanta.crm.client.ClientDtos.AddressDto;
 import com.zivanta.crm.client.ClientDtos.ClientDto;
 import com.zivanta.crm.client.ClientDtos.ContactDto;
 import com.zivanta.crm.client.ClientService;
+import com.zivanta.crm.common.PdfQrSupport;
 import com.zivanta.crm.company.CompanyEntity;
 import com.zivanta.crm.company.CompanyRepository;
 import com.zivanta.crm.company.CompanySettingsEntity;
@@ -199,15 +201,52 @@ public class InvoicePdfService {
             PdfPCell payCell = new PdfPCell();
             payCell.setBorderColor(GOLD);
             payCell.setPadding(8);
-            payCell.addElement(new Paragraph("Remittance Details (Non-E-Invoice Internal Draft/Bill)", fBold));
+
+            String customQr = model.bankDetails != null ? model.bankDetails.get(PdfQrSupport.KEY_PAYMENT_QR) : null;
+            Image qrImage = PdfQrSupport.resolvePaymentQrImage(
+                    customQr,
+                    model.upiId,
+                    model.companyName,
+                    inv.balanceDue().toPlainString()
+            );
+
+            PdfPCell targetPayText = payCell;
+            PdfPTable paySplit = null;
+            if (qrImage != null) {
+                qrImage.scaleToFit(64f, 64f);
+                paySplit = new PdfPTable(new float[]{1.55f, 0.85f});
+                paySplit.setWidthPercentage(100);
+                targetPayText = new PdfPCell();
+                targetPayText.setBorder(Rectangle.NO_BORDER);
+                targetPayText.setPadding(0);
+            }
+
+            targetPayText.addElement(new Paragraph("Remittance Details (Non-E-Invoice Internal Draft/Bill)", fBold));
             if (hasText(model.upiId)) {
-                payCell.addElement(new Paragraph("UPI ID: " + model.upiId, fBody));
+                targetPayText.addElement(new Paragraph("UPI ID: " + model.upiId, fBody));
             }
             if (model.bankDetails != null && !model.bankDetails.isEmpty()) {
-                model.bankDetails.forEach((k, v) -> payCell.addElement(new Paragraph(k + ": " + v, fBody)));
+                for (Map.Entry<String, String> entry : model.bankDetails.entrySet()) {
+                    if (!PdfQrSupport.INTERNAL_BANK_KEYS.contains(entry.getKey())) {
+                        targetPayText.addElement(new Paragraph(entry.getKey() + ": " + entry.getValue(), fBody));
+                    }
+                }
             }
-            payCell.addElement(new Paragraph("Paid to date: ₹ " + inv.paidAmount().toPlainString(), fBody));
-            payCell.addElement(new Paragraph("Balance due: ₹ " + inv.balanceDue().toPlainString(), fBold));
+            targetPayText.addElement(new Paragraph("Paid to date: ₹ " + inv.paidAmount().toPlainString(), fBody));
+            targetPayText.addElement(new Paragraph("Balance due: ₹ " + inv.balanceDue().toPlainString(), fBold));
+
+            if (qrImage != null && paySplit != null) {
+                paySplit.addCell(targetPayText);
+                PdfPCell qrCell = new PdfPCell();
+                qrCell.setBorder(Rectangle.NO_BORDER);
+                qrCell.setPadding(2);
+                qrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                qrCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+                qrImage.setAlignment(Element.ALIGN_CENTER);
+                qrCell.addElement(qrImage);
+                paySplit.addCell(qrCell);
+                payCell.addElement(paySplit);
+            }
             lower.addCell(payCell);
 
             PdfPCell gap = new PdfPCell();

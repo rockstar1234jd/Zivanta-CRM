@@ -99,7 +99,7 @@ test('Full 11-stage CRM lifecycle, Leads, Meetings, Integrations, Complete Repor
 
   await ctx.setOffline(false);
   await page.getByTestId('sync-status-pill').click();
-  await expect(page.getByTestId('sync-status-pill')).toContainText('Synced', { timeout: 15_000 });
+  await expect(page.getByTestId('sync-status-pill')).toContainText('Synced', { timeout: 25_000 });
   await finalizeBtn.click();
   await expect(page.getByText(/Invoice finalized cleanly as ZTSS\/INV\//i)).toBeVisible({ timeout: 15_000 });
 

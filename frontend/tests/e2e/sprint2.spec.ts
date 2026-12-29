@@ -20,6 +20,14 @@ test('Sprint 2 Responsive layout across 360, 390, 768, 1024, and 1440 px', async
     );
     expect(hasOverflow, `Horizontal overflow at width ${width}px`).toBe(false);
   }
+
+  // Verify Financial Highlights sit above Welcome/Operational KPIs on mobile (390px)
+  await page.setViewportSize({ width: 390, height: 844 });
+  const finBox = await page.getByTestId('dashboard-financial-highlights').boundingBox();
+  const opsBox = await page.getByText(/Active Clients/i).boundingBox();
+  expect(finBox).not.toBeNull();
+  expect(opsBox).not.toBeNull();
+  expect(finBox!.y).toBeLessThan(opsBox!.y);
 });
 
 test('Sprint 2 Multi-role RBAC, multi-contact/address validation, timeline, settings & logout isolation', async ({

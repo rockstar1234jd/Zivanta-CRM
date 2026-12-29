@@ -104,6 +104,7 @@ export class SyncCoordinator {
   private activePromise: Promise<void> | null = null;
   private resyncRequested = false;
   private pendingIncludeFailed = false;
+  private settingsSynced = false;
 
   constructor(db: ZivantaTenantDb, namespace: string) {
     this.db = db;
@@ -188,19 +189,24 @@ export class SyncCoordinator {
     }
     this.running = true;
     const run = (async () => {
+      let nextIncludeFailed = includeFailed;
       try {
-        await runWithLeaderLock(`zivanta_sync_${this.namespace}`, async () => {
-          await this.doSync(includeFailed);
-        });
+        while (true) {
+          await runWithLeaderLock(`zivanta_sync_${this.namespace}`, async () => {
+            await this.doSync(nextIncludeFailed);
+          });
+          if (!this.resyncRequested) {
+            break;
+          }
+          nextIncludeFailed = this.pendingIncludeFailed;
+          this.resyncRequested = false;
+          this.pendingIncludeFailed = false;
+        }
       } finally {
         this.running = false;
         this.activePromise = null;
-        if (this.resyncRequested) {
-          const nextIncludeFailed = this.pendingIncludeFailed;
-          this.resyncRequested = false;
-          this.pendingIncludeFailed = false;
-          await this.syncNow(nextIncludeFailed);
-        }
+        this.resyncRequested = false;
+        this.pendingIncludeFailed = false;
       }
     })();
     this.activePromise = run;
@@ -238,11 +244,14 @@ export class SyncCoordinator {
       await this.pushQueuedAttachments(includeFailed);
       await this.pushOutbox(includeFailed);
       await this.pullChanges();
-      try {
-        const settings = await settingsApi.get();
-        await this.db.companySettings.put(settings);
-      } catch {
-        // Non-fatal
+      if (!this.settingsSynced || (await this.db.companySettings.count()) === 0) {
+        try {
+          const settings = await settingsApi.get();
+          await this.db.companySettings.put(settings);
+          this.settingsSynced = true;
+        } catch {
+          // Non-fatal
+        }
       }
       const syncedAt = new Date().toISOString();
       await this.db.syncMeta.put({ key: 'lastSyncedAt', value: syncedAt });
@@ -485,7 +494,7 @@ export class SyncCoordinator {
 
     while (hasMore) {
       const pull = await apiRequest<SyncPullResponse>(
-        `/api/v1/sync/pull?cursor=${cursor}&limit=100`
+        `/api/v1/sync/pull?cursor=${cursor}&limit=200`
       );
 
       await this.db.transaction(

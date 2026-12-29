@@ -3,9 +3,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Activity,
   ArrowRight,
+  ArrowUpRight,
   BarChart3,
   Building2,
+  CheckCircle2,
   ClipboardList,
+  Clock3,
   Columns3,
   FileText,
   IndianRupee,
@@ -17,6 +20,12 @@ import { useAuth } from '../../app/AuthContext';
 import { dashboardApi } from '../../lib/api';
 import type { DashboardSummary } from '../../types/models';
 import type { NavTab } from '../../layouts/AppShell';
+
+function formatInrAmount(raw?: string): string {
+  const num = Number(raw ?? 0);
+  if (!Number.isFinite(num)) return raw ?? '0.00';
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 
 interface DashboardPageProps {
   onNavigate: (tab: NavTab) => void;
@@ -77,6 +86,11 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
   const activeClients = localCounts?.active ?? summary?.activeClients ?? 0;
   const archivedClients = localCounts?.archived ?? summary?.archivedClients ?? 0;
   const pendingOps = localCounts?.pendingOps ?? 0;
+  const billedNum = Number(summary?.billedTotalInr ?? 0);
+  const receivedNum = Number(summary?.receivedTotalInr ?? 0);
+  const outstandingNum = Number(summary?.outstandingTotalInr ?? 0);
+  const collectionPct =
+    billedNum > 0 ? Math.min(100, Math.round((receivedNum / billedNum) * 100)) : 0;
 
   return (
     <div className="space-y-6">
@@ -86,113 +100,224 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
         </div>
       )}
 
-      {/* Executive Overview Banner + Billing Period Filter */}
-      <section className="z-card flex flex-col gap-4 bg-gradient-to-r from-white via-white to-amber-50/40 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-brand-goldDark">
-            Operations &amp; Revenue Overview
-          </div>
-          <h2 className="mt-0.5 text-lg font-bold text-brand-navy">
-            Welcome, {user?.fullName ?? 'Team'}
-          </h2>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            Real-time counts across enquiries, quotations, execution schedules, and GST / Non-GST billing.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-medium text-brand-muted">Billing period filter:</span>
-          <input
-            type="date"
-            aria-label="Filter from date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
-          />
-          <span className="text-brand-muted">to</span>
-          <input
-            type="date"
-            aria-label="Filter to date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
-          />
-          {(fromDate || toDate) && (
+      {/* Mobile puts Financial Highlights FIRST (order-1); Desktop puts Welcome/Filter first then Financial Highlights */}
+      <div className="flex flex-col gap-5">
+        {/* Highlighted Financial Summary (Top on mobile & prominent strip on desktop) */}
+        <section
+          aria-label="Financial summary"
+          data-testid="dashboard-financial-highlights"
+          className="order-1 space-y-3 md:order-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-navy text-amber-200">
+                <IndianRupee className="h-3.5 w-3.5" />
+              </span>
+              <h2 className="text-sm font-bold text-brand-navy">
+                Billing &amp; Payment Highlights
+              </h2>
+              {(fromDate || toDate) && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                  Filtered Period
+                </span>
+              )}
+            </div>
             <button
               type="button"
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-              }}
-              className="z-btn-secondary min-h-[38px]"
+              onClick={() => onNavigate('billing')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-navy hover:text-brand-goldDark"
             >
-              Reset
+              <span>Open Billing Ledger</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
-          )}
-        </div>
-      </section>
+          </div>
 
-      {/* KPI Cards — Strictly real data, zero fake production figures */}
-      <section aria-label="Workspace metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="z-card-hover border-t-4 border-t-brand-navy p-4">
-          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
-            <span>Active Clients</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100">
-              <Users className="h-4 w-4 text-brand-navy" />
-            </span>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
-            {loading && localCounts === undefined ? '—' : activeClients}
-          </div>
-          <div className="mt-1 text-xs text-brand-muted">
-            {archivedClients} archived · {pendingOps} pending sync
-          </div>
-        </div>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            {/* Billed Amount Highlight */}
+            <button
+              type="button"
+              onClick={() => onNavigate('billing')}
+              className="group rounded-2xl border border-brand-navy border-t-4 border-t-brand-gold bg-gradient-to-br from-brand-navy via-[#15253B] to-[#0D1724] p-4 text-left text-white shadow-elevated transition-all duration-200 hover:-translate-y-0.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-amber-200">
+                  Billed Amount
+                </span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-amber-100">
+                  Total Invoiced
+                </span>
+              </div>
+              <div className="mt-2.5 text-2xl font-extrabold tracking-tight text-white tabular-nums">
+                ₹ {formatInrAmount(summary?.billedTotalInr)}
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-200">
+                <span>Issued GST &amp; Non-GST bills</span>
+                <ArrowRight className="h-3.5 w-3.5 text-amber-200 transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </button>
 
-        <div className="z-card-hover border-t-4 border-t-brand-gold p-4">
-          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
-            <span>Pending Quotations</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50">
-              <FileText className="h-4 w-4 text-brand-goldDark" />
-            </span>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
-            {localCounts?.pendingQuotes ?? summary?.pendingQuotations ?? 0}
-          </div>
-          <div className="mt-1 text-xs text-brand-muted">Draft &amp; Sent quotations</div>
-        </div>
+            {/* Amount Received Highlight */}
+            <button
+              type="button"
+              onClick={() => onNavigate('billing')}
+              className="group rounded-2xl border border-emerald-200 border-t-4 border-t-emerald-600 bg-gradient-to-br from-white to-emerald-50/75 p-4 text-left shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-emerald-900">
+                  Amount Received
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {collectionPct}% Collected
+                </span>
+              </div>
+              <div className="mt-2.5 text-2xl font-extrabold tracking-tight text-emerald-950 tabular-nums">
+                ₹ {formatInrAmount(summary?.receivedTotalInr)}
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                  style={{ width: `${collectionPct}%` }}
+                />
+              </div>
+            </button>
 
-        <div className="z-card-hover border-t-4 border-t-sky-600 p-4">
-          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
-            <span>Active Work Orders</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50">
-              <ClipboardList className="h-4 w-4 text-sky-700" />
-            </span>
+            {/* Amount Due Highlight */}
+            <button
+              type="button"
+              onClick={() => onNavigate('billing')}
+              className={`group rounded-2xl border border-t-4 p-4 text-left shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated ${
+                outstandingNum > 0
+                  ? 'border-amber-300 border-t-amber-600 bg-gradient-to-br from-white to-amber-50/85'
+                  : 'border-emerald-200 border-t-emerald-600 bg-gradient-to-br from-white to-emerald-50/60'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-semibold uppercase tracking-wide ${
+                    outstandingNum > 0 ? 'text-amber-950' : 'text-emerald-900'
+                  }`}
+                >
+                  Amount Due
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    outstandingNum > 0
+                      ? 'bg-amber-200/80 text-amber-950'
+                      : 'bg-emerald-100 text-emerald-900'
+                  }`}
+                >
+                  <Clock3 className="h-3 w-3" />
+                  {outstandingNum > 0 ? 'Pending Due' : 'All Settled'}
+                </span>
+              </div>
+              <div
+                className={`mt-2.5 text-2xl font-extrabold tracking-tight tabular-nums ${
+                  outstandingNum > 0 ? 'text-amber-950' : 'text-emerald-950'
+                }`}
+              >
+                ₹ {formatInrAmount(summary?.outstandingTotalInr)}
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-brand-muted">
+                <span>{outstandingNum > 0 ? 'Tap to record or allocate payment' : 'Zero overdue balance'}</span>
+                <ArrowRight className="h-3.5 w-3.5 text-brand-navy transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </button>
           </div>
-          <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
-            {summary?.activeWorkOrders ?? localCounts?.activeWos ?? 0}
-          </div>
-          <div className="mt-1 text-xs text-brand-muted">
-            {summary?.upcomingSchedules ?? localCounts?.upcomingSchedules ?? 0} upcoming site/lab schedules
-          </div>
-        </div>
+        </section>
 
-        <div className="z-card-hover border-t-4 border-t-emerald-600 p-4">
-          <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
-            <span>Billed vs. Cash Received</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50">
-              <IndianRupee className="h-4 w-4 text-emerald-700" />
-            </span>
+        {/* Executive Overview Banner + Billing Period Filter */}
+        <section className="z-card order-2 flex flex-col gap-4 bg-gradient-to-r from-white via-white to-amber-50/40 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 md:order-1">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-brand-goldDark">
+              Operations &amp; Revenue Overview
+            </div>
+            <h2 className="mt-0.5 text-lg font-bold text-brand-navy">
+              Welcome, {user?.fullName ?? 'Team'}
+            </h2>
+            <p className="mt-0.5 text-xs text-brand-muted">
+              Real-time counts across enquiries, quotations, execution schedules, and GST / Non-GST billing.
+            </p>
           </div>
-          <div className="mt-2 text-lg font-bold text-brand-navy tabular-nums">
-            ₹ {summary?.receivedTotalInr ?? '0.00'}
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-brand-muted">Billing period filter:</span>
+            <input
+              type="date"
+              aria-label="Filter from date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+            <span className="text-brand-muted">to</span>
+            <input
+              type="date"
+              aria-label="Filter to date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                }}
+                className="z-btn-secondary min-h-[38px]"
+              >
+                Reset
+              </button>
+            )}
           </div>
-          <div className="mt-1 text-xs text-brand-muted tabular-nums">
-            Billed: ₹ {summary?.billedTotalInr ?? '0.00'} · Due: ₹{' '}
-            {summary?.outstandingTotalInr ?? '0.00'}
+        </section>
+
+        {/* Operational KPI Cards */}
+        <section aria-label="Workspace metrics" className="order-3 grid gap-4 sm:grid-cols-3">
+          <div className="z-card-hover border-t-4 border-t-brand-navy p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
+              <span>Active Clients</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100">
+                <Users className="h-4 w-4 text-brand-navy" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
+              {loading && localCounts === undefined ? '—' : activeClients}
+            </div>
+            <div className="mt-1 text-xs text-brand-muted">
+              {archivedClients} archived · {pendingOps} pending sync
+            </div>
           </div>
-        </div>
-      </section>
+
+          <div className="z-card-hover border-t-4 border-t-brand-gold p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
+              <span>Pending Quotations</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50">
+                <FileText className="h-4 w-4 text-brand-goldDark" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
+              {localCounts?.pendingQuotes ?? summary?.pendingQuotations ?? 0}
+            </div>
+            <div className="mt-1 text-xs text-brand-muted">Draft &amp; Sent quotations</div>
+          </div>
+
+          <div className="z-card-hover border-t-4 border-t-sky-600 p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-brand-muted">
+              <span>Active Work Orders</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50">
+                <ClipboardList className="h-4 w-4 text-sky-700" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-brand-navy tabular-nums">
+              {summary?.activeWorkOrders ?? localCounts?.activeWos ?? 0}
+            </div>
+            <div className="mt-1 text-xs text-brand-muted">
+              {summary?.upcomingSchedules ?? localCounts?.upcomingSchedules ?? 0} upcoming site/lab schedules
+            </div>
+          </div>
+        </section>
+      </div>
 
       {/* Empty Workspace Onboarding State (A20) */}
       {activeClients === 0 && !loading && (

@@ -7,6 +7,9 @@ import type {
   CompletionRecord,
   CsvImportResult,
   DashboardSummary,
+  ExpenseListResponse,
+  ExpenseRecord,
+  ExpenseStatus,
   IntegrationConfigRecord,
   IntegrationProvider,
   InvoiceRecord,
@@ -543,6 +546,96 @@ export const purchasesApi = {
   },
   remove: (id: string) =>
     apiRequest<void>(`/api/v1/purchases/${id}`, {
+      method: 'DELETE'
+    })
+};
+
+export interface ExpenseUpsertPayload {
+  expenseDate: string;
+  category: string;
+  title: string;
+  paidTo?: string | null;
+  paidBy?: string | null;
+  amount: string;
+  gstIncluded: boolean;
+  gstAmount?: string | null;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  status: ExpenseStatus;
+  notes?: string | null;
+}
+
+export const expensesApi = {
+  list: (params?: {
+    category?: string | 'ALL';
+    status?: ExpenseStatus | 'ALL';
+    from?: string;
+    to?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== 'ALL') qs.set('category', params.category);
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const s = qs.toString();
+    return apiRequest<ExpenseListResponse>(`/api/v1/expenses${s ? `?${s}` : ''}`);
+  },
+  create: (payload: ExpenseUpsertPayload) =>
+    apiRequest<ExpenseRecord>('/api/v1/expenses', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  update: (id: string, payload: ExpenseUpsertPayload & { version: number }) =>
+    apiRequest<ExpenseRecord>(`/api/v1/expenses/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  uploadReceipt: async (id: string, file: File): Promise<ExpenseRecord> => {
+    const csrf = await ensureCsrfToken();
+    const form = new FormData();
+    form.append('file', file);
+    const headers = new Headers();
+    if (csrf) headers.set('X-XSRF-TOKEN', csrf);
+    const res = await fetch(apiUrl(`/api/v1/expenses/${id}/receipt`), {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include'
+    });
+    if (!res.ok) {
+      let msg = `Receipt upload failed (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.detail) msg = String(body.detail);
+        else if (body?.message) msg = String(body.message);
+      } catch {
+        // ignore parse failure
+      }
+      throw new ApiError(res.status, 'EXPENSE_RECEIPT_UPLOAD_FAILED', msg);
+    }
+    return (await res.json()) as ExpenseRecord;
+  },
+  receiptUrl: (id: string) => apiUrl(`/api/v1/expenses/${id}/receipt`),
+  exportCsvUrl: (params?: {
+    category?: string | 'ALL';
+    status?: ExpenseStatus | 'ALL';
+    from?: string;
+    to?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== 'ALL') qs.set('category', params.category);
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const s = qs.toString();
+    return apiUrl(`/api/v1/expenses/export.csv${s ? `?${s}` : ''}`);
+  },
+  remove: (id: string) =>
+    apiRequest<void>(`/api/v1/expenses/${id}`, {
       method: 'DELETE'
     })
 };

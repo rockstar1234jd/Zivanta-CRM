@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   Sparkles,
   Users,
+  Wallet,
   WifiOff,
   X
 } from 'lucide-react';
@@ -36,6 +37,7 @@ export type NavTab =
   | 'schedule'
   | 'billing'
   | 'purchases'
+  | 'expenses'
   | 'reports'
   | 'integrations'
   | 'sync'
@@ -60,6 +62,7 @@ const TAB_TITLE: Record<NavTab, string> = {
   schedule: 'Schedule & Visits',
   billing: 'Billing (GST / Non-GST) & Payments',
   purchases: 'Purchases & Expense Bills (GST / Non-GST)',
+  expenses: 'Company Expenses (Company Exp)',
   reports: 'Complete Report',
   integrations: 'Integrations & CSV',
   sync: 'Sync Centre',
@@ -88,7 +91,8 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'workorders', label: 'Work Orders', icon: ClipboardList },
       { id: 'schedule', label: 'Schedule', icon: CalendarClock },
       { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
-      { id: 'purchases', label: 'Purchases & Bills', icon: ShoppingBag }
+      { id: 'purchases', label: 'Purchases & Bills', icon: ShoppingBag },
+      { id: 'expenses', label: 'Company Expenses', icon: Wallet }
     ]
   },
   {
@@ -380,6 +384,7 @@ export function AppShell({
                 { id: 'schedule', label: 'Schedule & Visits', icon: CalendarClock },
                 { id: 'billing', label: 'Billing & Payments', icon: IndianRupee },
                 { id: 'purchases', label: 'Purchases & Bills', icon: ShoppingBag },
+                { id: 'expenses', label: 'Company Expenses', icon: Wallet },
                 { id: 'reports', label: 'Complete Report', icon: BarChart3 },
                 { id: 'integrations', label: 'Integrations & CSV', icon: Plug },
                 { id: 'settings', label: 'Settings & Administration', icon: Settings }

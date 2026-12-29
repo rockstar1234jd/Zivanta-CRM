@@ -667,3 +667,44 @@ export interface PurchaseListResponse {
   summary: PurchaseSummary;
   items: PurchaseRecord[];
 }
+
+export type ExpenseStatus = 'PAID' | 'REIMBURSEMENT_PENDING' | 'UNPAID';
+
+export interface ExpenseRecord {
+  id: string;
+  expenseNumber: string;
+  expenseDate: string;
+  category: string;
+  title: string;
+  paidTo?: string | null;
+  paidBy?: string | null;
+  amount: string;
+  gstIncluded: boolean;
+  gstAmount: string;
+  paymentMethod: string;
+  paymentReference?: string | null;
+  status: ExpenseStatus;
+  notes?: string | null;
+  hasReceiptFile: boolean;
+  receiptFileName?: string | null;
+  receiptMimeType?: string | null;
+  receiptSizeBytes?: number | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseSummary {
+  totalCount: number;
+  withReceiptCount: number;
+  totalExpenseInr: string;
+  thisMonthExpenseInr: string;
+  pendingReimbursementInr: string;
+  unpaidInr: string;
+  categoryTotals: Record<string, string>;
+}
+
+export interface ExpenseListResponse {
+  summary: ExpenseSummary;
+  items: ExpenseRecord[];
+}

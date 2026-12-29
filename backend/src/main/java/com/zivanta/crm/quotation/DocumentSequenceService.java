@@ -35,6 +35,7 @@ public class DocumentSequenceService {
             case INVOICE -> "ZTSS/INV";
             case LEAD -> "ZTSS/LD";
             case PURCHASE -> "ZTSS/PUR";
+            case EXPENSE -> "ZTSS/EXP";
         };
 
         entityManager.createNativeQuery("""

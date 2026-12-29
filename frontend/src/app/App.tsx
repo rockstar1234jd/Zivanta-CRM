@@ -4,6 +4,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { BillingPage } from '../features/billing/BillingPage';
 import { ClientsPage } from '../features/clients/ClientsPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { ExpensesPage } from '../features/expenses/ExpensesPage';
 import { IntegrationsPage } from '../features/integrations/IntegrationsPage';
 import { LeadsPage } from '../features/leads/LeadsPage';
 import { PipelinePage } from '../features/pipeline/PipelinePage';
@@ -70,6 +71,7 @@ function AppContent() {
         {tab === 'schedule' && <SchedulePage />}
         {tab === 'billing' && <BillingPage />}
         {tab === 'purchases' && <PurchasesPage />}
+        {tab === 'expenses' && <ExpensesPage />}
         {tab === 'reports' && <ReportsPage />}
         {tab === 'integrations' && <IntegrationsPage />}
         {tab === 'sync' && <SyncCentrePage />}

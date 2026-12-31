@@ -1,21 +1,60 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
-import { LoginPage } from '../features/auth/LoginPage';
-import { BillingPage } from '../features/billing/BillingPage';
-import { ClientsPage } from '../features/clients/ClientsPage';
-import { DashboardPage } from '../features/dashboard/DashboardPage';
-import { ExpensesPage } from '../features/expenses/ExpensesPage';
-import { IntegrationsPage } from '../features/integrations/IntegrationsPage';
-import { LeadsPage } from '../features/leads/LeadsPage';
-import { PipelinePage } from '../features/pipeline/PipelinePage';
-import { PurchasesPage } from '../features/purchases/PurchasesPage';
-import { QuotationsPage } from '../features/quotations/QuotationsPage';
-import { ReportsPage } from '../features/reports/ReportsPage';
-import { SchedulePage } from '../features/schedule/SchedulePage';
-import { SettingsPage } from '../features/settings/SettingsPage';
-import { SyncCentrePage } from '../features/sync/SyncCentrePage';
-import { WorkOrdersPage } from '../features/workorders/WorkOrdersPage';
 import { AppShell, type NavTab } from '../layouts/AppShell';
+
+const LoginPage = lazy(() =>
+  import('../features/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const BillingPage = lazy(() =>
+  import('../features/billing/BillingPage').then((m) => ({ default: m.BillingPage }))
+);
+const ClientsPage = lazy(() =>
+  import('../features/clients/ClientsPage').then((m) => ({ default: m.ClientsPage }))
+);
+const DashboardPage = lazy(() =>
+  import('../features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('../features/expenses/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const IntegrationsPage = lazy(() =>
+  import('../features/integrations/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage }))
+);
+const LeadsPage = lazy(() =>
+  import('../features/leads/LeadsPage').then((m) => ({ default: m.LeadsPage }))
+);
+const PipelinePage = lazy(() =>
+  import('../features/pipeline/PipelinePage').then((m) => ({ default: m.PipelinePage }))
+);
+const PurchasesPage = lazy(() =>
+  import('../features/purchases/PurchasesPage').then((m) => ({ default: m.PurchasesPage }))
+);
+const QuotationsPage = lazy(() =>
+  import('../features/quotations/QuotationsPage').then((m) => ({ default: m.QuotationsPage }))
+);
+const ReportsPage = lazy(() =>
+  import('../features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const SchedulePage = lazy(() =>
+  import('../features/schedule/SchedulePage').then((m) => ({ default: m.SchedulePage }))
+);
+const SettingsPage = lazy(() =>
+  import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const SyncCentrePage = lazy(() =>
+  import('../features/sync/SyncCentrePage').then((m) => ({ default: m.SyncCentrePage }))
+);
+const WorkOrdersPage = lazy(() =>
+  import('../features/workorders/WorkOrdersPage').then((m) => ({ default: m.WorkOrdersPage }))
+);
+
+function ViewFallback() {
+  return (
+    <div className="flex min-h-[240px] items-center justify-center text-xs font-medium text-brand-muted">
+      Loading view...
+    </div>
+  );
+}
 
 function AppContent() {
   const { user, loading } = useAuth();
@@ -35,7 +74,11 @@ function AppContent() {
   }
 
   if (!user) {
-    return <LoginPage />;
+    return (
+      <Suspense fallback={<ViewFallback />}>
+        <LoginPage />
+      </Suspense>
+    );
   }
 
   const triggerQuickCreateClient = () => {
@@ -52,30 +95,32 @@ function AppContent() {
       onQuickCreateClient={triggerQuickCreateClient}
     >
       <div key={tab} className="animate-fade-up">
-        {tab === 'dashboard' && (
-          <DashboardPage onNavigate={setTab} onQuickCreateClient={triggerQuickCreateClient} />
-        )}
-        {tab === 'leads' && <LeadsPage onNavigate={setTab} />}
-        {tab === 'pipeline' && <PipelinePage onNavigate={setTab} />}
-        {tab === 'clients' && (
-          <ClientsPage
-            externalSearch={globalSearch}
-            onExternalSearchChange={setGlobalSearch}
-            quickCreateSignal={quickCreateSignal}
-          />
-        )}
-        {tab === 'quotations' && (
-          <QuotationsPage onConverted={() => setTab('workorders')} />
-        )}
-        {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
-        {tab === 'schedule' && <SchedulePage />}
-        {tab === 'billing' && <BillingPage />}
-        {tab === 'purchases' && <PurchasesPage />}
-        {tab === 'expenses' && <ExpensesPage />}
-        {tab === 'reports' && <ReportsPage />}
-        {tab === 'integrations' && <IntegrationsPage />}
-        {tab === 'sync' && <SyncCentrePage />}
-        {tab === 'settings' && <SettingsPage />}
+        <Suspense fallback={<ViewFallback />}>
+          {tab === 'dashboard' && (
+            <DashboardPage onNavigate={setTab} onQuickCreateClient={triggerQuickCreateClient} />
+          )}
+          {tab === 'leads' && <LeadsPage onNavigate={setTab} />}
+          {tab === 'pipeline' && <PipelinePage onNavigate={setTab} />}
+          {tab === 'clients' && (
+            <ClientsPage
+              externalSearch={globalSearch}
+              onExternalSearchChange={setGlobalSearch}
+              quickCreateSignal={quickCreateSignal}
+            />
+          )}
+          {tab === 'quotations' && (
+            <QuotationsPage onConverted={() => setTab('workorders')} />
+          )}
+          {tab === 'workorders' && <WorkOrdersPage onNavigate={setTab} />}
+          {tab === 'schedule' && <SchedulePage />}
+          {tab === 'billing' && <BillingPage />}
+          {tab === 'purchases' && <PurchasesPage />}
+          {tab === 'expenses' && <ExpensesPage />}
+          {tab === 'reports' && <ReportsPage />}
+          {tab === 'integrations' && <IntegrationsPage />}
+          {tab === 'sync' && <SyncCentrePage />}
+          {tab === 'settings' && <SettingsPage />}
+        </Suspense>
       </div>
     </AppShell>
   );

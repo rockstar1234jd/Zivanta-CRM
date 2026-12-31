@@ -1,5 +1,3 @@
-import QRCode from 'qrcode';
-
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_DATA_URL_LENGTH = 600_000;
@@ -78,6 +76,7 @@ export async function generateUpiQrDataUrl(
   }
   const uri = `upi://pay?${params.toString()}`;
   try {
+    const { default: QRCode } = await import('qrcode');
     return await QRCode.toDataURL(uri, {
       errorCorrectionLevel: 'M',
       margin: 1,

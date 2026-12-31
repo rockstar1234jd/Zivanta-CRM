@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import writeXlsxFile, { type Row, type Sheet } from 'write-excel-file/browser';
+import type { Row, Sheet } from 'write-excel-file/browser';
 import type { ClientRecord, InvoiceRecord, PurchaseRecord } from '../types/models';
 
 function toNum(val?: string | number | null): number {
@@ -420,6 +420,7 @@ export async function downloadSalesBillsExcel(params: {
 }): Promise<void> {
   const suffix = params.month && params.month !== 'ALL' ? params.month : 'all-months';
   const sheets = buildSalesBillsSheets(params);
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   await writeXlsxFile(sheets).toFile(`zivanta-bills-${suffix}.xlsx`);
 }
 
@@ -439,5 +440,6 @@ export async function downloadPurchasesExcel(params: {
 }): Promise<void> {
   const suffix = params.month && params.month !== 'ALL' ? params.month : 'all-months';
   const sheets = buildPurchasesSheets(params.purchases);
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   await writeXlsxFile(sheets).toFile(`zivanta-purchases-${suffix}.xlsx`);
 }

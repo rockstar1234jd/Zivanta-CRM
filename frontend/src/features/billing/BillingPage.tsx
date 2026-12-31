@@ -123,9 +123,15 @@ export function BillingPage() {
 
   useEffect(() => {
     void loadData();
-    const timer = window.setInterval(() => void loadData(), 3000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!coordinator) return;
+    let prevSyncedAt: string | null = null;
+    return coordinator.subscribe((syncState) => {
+      if (syncState.phase === 'IDLE' && syncState.lastSyncedAt && syncState.lastSyncedAt !== prevSyncedAt) {
+        prevSyncedAt = syncState.lastSyncedAt;
+        void loadData();
+      }
+    });
+  }, [coordinator]);
 
   const selectedInv = invoices.find((i) => i.id === selectedInvId) ?? null;
   const selectedClient = selectedInv ? clients.find((c) => c.id === selectedInv.clientId) ?? null : null;

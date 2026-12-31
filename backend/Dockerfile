@@ -14,10 +14,13 @@ RUN addgroup -S zivanta && adduser -S zivanta -G zivanta \
     && mkdir -p /var/zivanta/storage \
     && chown -R zivanta:zivanta /var/zivanta /app
 
-COPY --from=build /app/target/zivanta-crm-*.jar /app/app.jar
+COPY --from=build /app/target/zivanta-crm-*.jar /app/app-fat.jar
+RUN java -Djarmode=tools -jar /app/app-fat.jar extract --destination /app/extracted \
+    && rm -f /app/app-fat.jar \
+    && chown -R zivanta:zivanta /app/extracted
 
 ENV ZIVANTA_STORAGE_PATH=/var/zivanta/storage \
-    JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
+    JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom"
 
 EXPOSE 8080
 USER zivanta
@@ -25,4 +28,4 @@ USER zivanta
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-8080}/actuator/health" | grep -q "\"status\":\"UP\""' || exit 1
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/extracted/app.jar"]

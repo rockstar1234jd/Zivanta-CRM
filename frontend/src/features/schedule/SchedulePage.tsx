@@ -40,9 +40,15 @@ export function SchedulePage() {
 
   useEffect(() => {
     void loadData();
-    const t = window.setInterval(() => void loadData(), 3000);
-    return () => window.clearInterval(t);
-  }, []);
+    if (!coordinator) return;
+    let prevSyncedAt: string | null = null;
+    return coordinator.subscribe((syncState) => {
+      if (syncState.phase === 'IDLE' && syncState.lastSyncedAt && syncState.lastSyncedAt !== prevSyncedAt) {
+        prevSyncedAt = syncState.lastSyncedAt;
+        void loadData();
+      }
+    });
+  }, [coordinator]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,5 +1,5 @@
-import { readSheet, type Row } from 'read-excel-file/browser';
-import writeXlsxFile, { type SheetData } from 'write-excel-file/browser';
+import type { Row } from 'read-excel-file/browser';
+import type { SheetData } from 'write-excel-file/browser';
 import type { QuoteLineInput } from './quotationCalc';
 
 export interface ExcelImportResult {
@@ -176,6 +176,7 @@ export async function parseQuotationItemsFile(file: File): Promise<ExcelImportRe
     return mapRowsToQuoteItems(parseCsvRows(text));
   }
   if (lowerName.endsWith('.xlsx')) {
+    const { readSheet } = await import('read-excel-file/browser');
     const rows: Row[] = await readSheet(file);
     return mapRowsToQuoteItems(rows);
   }
@@ -212,6 +213,7 @@ export async function downloadSampleItemsExcel(): Promise<void> {
       { value: '998346' }
     ]
   ];
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   await writeXlsxFile(sheetData, {
     columns: [{ width: 40 }, { width: 10 }, { width: 10 }, { width: 12 }, { width: 10 }, { width: 14 }]
   }).toFile('zivanta-quotation-items-template.xlsx');

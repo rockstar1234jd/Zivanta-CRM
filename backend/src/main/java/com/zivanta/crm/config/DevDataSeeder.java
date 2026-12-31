@@ -75,6 +75,12 @@ public class DevDataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
+        if (companyRepository.existsById(DEMO_COMPANY_ID)
+                && userRepository.findById(DEMO_ADMIN_ID).filter(u -> StringUtils.hasText(u.getEmail())).isPresent()
+                && clientRepository.count() > 0) {
+            return;
+        }
+
         // Serialize concurrent serverless cold-start boots so parallel containers do not collide on seed inserts
         entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:lockKey)")
                 .setParameter("lockKey", SEED_ADVISORY_LOCK_KEY)

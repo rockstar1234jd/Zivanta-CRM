@@ -44,16 +44,17 @@ export function DashboardPage({ onNavigate, onQuickCreateClient }: DashboardPage
 
   const localCounts = useLiveQuery(async () => {
     if (!db) return { active: 0, archived: 0, pendingOps: 0, pendingQuotes: 0, activeWos: 0, upcomingSchedules: 0 };
-    const [allClients, pendingOps, pendingQuotes, activeWos, upcomingSchedules] = await Promise.all([
-      db.clients.toArray(),
+    const [active, archived, pendingOps, pendingQuotes, activeWos, upcomingSchedules] = await Promise.all([
+      db.clients.where('status').equals('ACTIVE').count(),
+      db.clients.where('status').equals('ARCHIVED').count(),
       db.outbox.count(),
       db.quotations.filter((q) => q.status === 'DRAFT' || q.status === 'SENT').count(),
       db.workOrders.filter((w) => ['OPEN', 'SCHEDULED', 'IN_PROGRESS', 'PARTIALLY_COMPLETED'].includes(w.status)).count(),
       db.schedules.filter((s) => ['PLANNED', 'IN_PROGRESS'].includes(s.status)).count()
     ]);
     return {
-      active: allClients.filter((c) => c.status === 'ACTIVE').length,
-      archived: allClients.filter((c) => c.status === 'ARCHIVED').length,
+      active,
+      archived,
       pendingOps,
       pendingQuotes,
       activeWos,

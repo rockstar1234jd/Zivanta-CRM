@@ -65,9 +65,15 @@ export function WorkOrdersPage({ onNavigate }: WorkOrdersPageProps) {
 
   useEffect(() => {
     void loadOrders();
-    const timer = window.setInterval(() => void loadOrders(), 3000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!coordinator) return;
+    let prevSyncedAt: string | null = null;
+    return coordinator.subscribe((syncState) => {
+      if (syncState.phase === 'IDLE' && syncState.lastSyncedAt && syncState.lastSyncedAt !== prevSyncedAt) {
+        prevSyncedAt = syncState.lastSyncedAt;
+        void loadOrders();
+      }
+    });
+  }, [coordinator]);
 
   const selected = orders.find((o) => o.id === selectedId) ?? null;
 

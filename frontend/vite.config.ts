@@ -32,6 +32,16 @@ export default defineConfig({
       }
     })
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-dexie': ['dexie', 'dexie-react-hooks']
+        }
+      }
+    }
+  },
   server: {
     port: 5173,
     proxy: {

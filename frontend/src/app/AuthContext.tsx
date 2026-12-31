@@ -37,7 +37,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [offlineExpired, setOfflineExpired] = useState(false);
 
   const bootstrap = useCallback(async () => {
-    setLoading(true);
+    const cached = await metaDb.sessions.get('active');
+    const hasValidCached = Boolean(
+      cached && isWithinOfflineTtl(cached.authenticatedAt, cached.user.offlinePolicy.maxOfflineHours)
+    );
+    if (hasValidCached && cached) {
+      // Unblock initial UI immediately from trusted IndexedDB cache while verifying session in background
+      setUser(cached.user);
+      setOfflineMode(!navigator.onLine);
+      setOfflineExpired(false);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const me = await authApi.me();
       await metaDb.sessions.put({
@@ -50,30 +63,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setOfflineExpired(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        const cached = await metaDb.sessions.get('active');
-        if (cached) {
-          // Online server explicitly rejected cookie; keep outbox safe in tenant DB, require re-login
-          setUser(null);
-          setOfflineMode(false);
+        setUser(null);
+        setOfflineMode(false);
+      } else if (cached) {
+        if (hasValidCached) {
+          setUser(cached.user);
+          setOfflineMode(true);
+          setOfflineExpired(false);
         } else {
           setUser(null);
+          setOfflineMode(true);
+          setOfflineExpired(true);
         }
       } else {
-        // Network unreachable -> check trusted offline session within TTL
-        const cached = await metaDb.sessions.get('active');
-        if (cached) {
-          if (isWithinOfflineTtl(cached.authenticatedAt, cached.user.offlinePolicy.maxOfflineHours)) {
-            setUser(cached.user);
-            setOfflineMode(true);
-            setOfflineExpired(false);
-          } else {
-            setUser(null);
-            setOfflineMode(true);
-            setOfflineExpired(true);
-          }
-        } else {
-          setUser(null);
-        }
+        setUser(null);
       }
     } finally {
       setLoading(false);

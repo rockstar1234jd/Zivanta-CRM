@@ -1,38 +1,6 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import type { ClientRecord, CompanySettings, QuotationRecord } from '../types/models';
 import { generateUpiQrDataUrl } from './imageUtils';
-
-async function loadFontBase64(url: string): Promise<string | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const buf = await res.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-    }
-    return btoa(binary);
-  } catch {
-    return null;
-  }
-}
-
-function imageFormatFromDataUrl(dataUrl: string): 'PNG' | 'JPEG' {
-  return dataUrl.toLowerCase().includes('image/jpeg') ? 'JPEG' : 'PNG';
-}
-
-async function getImageDimensions(dataUrl: string): Promise<{ width: number; height: number } | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () =>
-      resolve({ width: img.naturalWidth || 120, height: img.naturalHeight || 50 });
-    img.onerror = () => resolve(null);
-    img.src = dataUrl;
-  });
-}
+import { getImageDimensions, imageFormatFromDataUrl, loadCachedFontBase64 } from './pdfAssets';
 
 export async function generateDraftQuotationPdf(params: {
   quotation: QuotationRecord;
@@ -52,12 +20,13 @@ export async function generateDraftQuotationPdf(params: {
     paymentQrOverrideDataUrl,
     signatoryOverrideDataUrl
   } = params;
-  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-
-  const [regB64, boldB64] = await Promise.all([
-    loadFontBase64('/fonts/NotoSans-Regular.ttf'),
-    loadFontBase64('/fonts/NotoSans-Bold.ttf')
+  const [{ default: jsPDF }, { default: autoTable }, regB64, boldB64] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    loadCachedFontBase64('/fonts/NotoSans-Regular.ttf'),
+    loadCachedFontBase64('/fonts/NotoSans-Bold.ttf')
   ]);
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 
   let fontFamily = 'helvetica';
   let currencyPrefix = 'INR ';

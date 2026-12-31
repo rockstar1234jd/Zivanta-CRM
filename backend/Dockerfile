@@ -14,9 +14,10 @@ RUN addgroup -S zivanta && adduser -S zivanta -G zivanta \
     && mkdir -p /var/zivanta/storage \
     && chown -R zivanta:zivanta /var/zivanta /app
 
-COPY --from=build /app/target/zivanta-crm-*.jar /app/app-fat.jar
-RUN java -Djarmode=tools -jar /app/app-fat.jar extract --destination /app/extracted \
-    && rm -f /app/app-fat.jar \
+COPY --from=build /app/target/zivanta-crm-*.jar /tmp/app.jar
+RUN java -Djarmode=tools -jar /tmp/app.jar extract --destination /app/extracted \
+    && rm -f /tmp/app.jar \
+    && test -f /app/extracted/app.jar \
     && chown -R zivanta:zivanta /app/extracted
 
 ENV ZIVANTA_STORAGE_PATH=/var/zivanta/storage \
